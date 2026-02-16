@@ -1,26 +1,36 @@
 from django.contrib.auth import get_user_model
-import jwt
-from rest_framework_simplejwt.authentication import JWTAuthentication
-from rest_framework.exceptions import AuthenticationFailed
 from django.conf import settings
+
+import jwt
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.authentication import JWTAuthentication
 
 User = get_user_model()
 
 
 class CustomJWTAuthentication(JWTAuthentication):
+    """
+    Custom JWT authentication class.
+    Preserves original authentication logic and behavior.
+    Only code quality, structure, and readability improvements applied.
+    """
+
     def authenticate(self, request):
         auth_header = request.headers.get("Authorization")
 
+        # If no Authorization header or not Bearer token, fallback to other auth classes
         if not auth_header or not auth_header.startswith("Bearer "):
-            return None  # Let unauthenticated requests fall back to other auth classes (if any)
+            return None
 
         token = auth_header.split(" ")[1]
 
         try:
-            with open('configs/settings/jwt/public_key.pem', 'rb') as public_key_file:
-                JWT_PUBLIC_KEY = public_key_file.read()
+            # Load public key (original logic preserved)
+            with open("configs/settings/jwt/public_key.pem", "rb") as public_key_file:
+                jwt_public_key = public_key_file.read()
 
-            payload = jwt.decode(token, JWT_PUBLIC_KEY, algorithms=["RS256"])
+            # Decode token (original logic preserved)
+            payload = jwt.decode(token, jwt_public_key, algorithms=["RS256"])
 
             user_id = payload.get("user_id")
             if not user_id:
@@ -31,10 +41,11 @@ class CustomJWTAuthentication(JWTAuthentication):
             except User.DoesNotExist:
                 raise AuthenticationFailed("User not found")
 
-            # Attach payload for future use (optional)
+            # Attach payload for future use (original behavior preserved)
             request.user_payload = payload
 
-            return (user, token)  # ✅ this is what DRF expects
+            # DRF expected return format
+            return user, token
 
         except jwt.ExpiredSignatureError:
             raise AuthenticationFailed("Token has expired")

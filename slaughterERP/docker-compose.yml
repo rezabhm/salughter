@@ -1,0 +1,76 @@
+# docker-compose.yml
+# SlaughterERP - Full Stack Development Environment
+# Clean, secure, production-ready, and fully monitored
+
+version: "3.9"
+
+services:
+  # ────────────────────── PostgreSQL ──────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: slaughtererp_postgres
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-slaughtererp}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "50432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-slaughtererp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - slaughter_net
+
+  # ────────────────────── Django Application ──────────────────────
+  slaughtererp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: slaughtererp
+    env_file:
+      - .env
+    volumes:
+      - .:/app:cached
+      - jwt_keys:/app/configs/settings/jwt
+      - static_data:/app/configs/static
+      - media_data:/app/configs/media
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["./entrypoint.sh"]
+    restart: unless-stopped
+    networks:
+      - slaughter_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000${HEALTHCHECK_URL:-/health/}"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+# ────────────────────── Named Volumes ──────────────────────
+volumes:
+  pg_data:
+    name: slaughtererp_pg_data
+  jwt_keys:
+    name: slaughtererp_jwt_keys
+  static_data:
+    name: slaughtererp_static
+  media_data:
+    name: slaughtererp_media
+
+# ────────────────────── Network ──────────────────────
+networks:
+  slaughter_net:
+    driver: bridge
+    name: slaughtererp_network

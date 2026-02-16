@@ -1,27 +1,41 @@
-from apps.core.documents import CheckStatus
-from apps.order.documents import Order
+# api/v1/orders/order/swagger.py
+"""
+Swagger-specific serializers for documenting custom Order actions.
+
+Each action has a dedicated lightweight serializer to clearly define
+expected request payload in API documentation.
+"""
+
 from utils.CustomSerializer.custom_serializer import CustomSerializer
+from apps.order.documents import Order
+from apps.core.documents import CheckStatus
 
 
-class OrderSwagger(CustomSerializer):
-    class Meta:
-        model = Order
-        fields = []
-
-
-class AttachmentStatusSwagger(CustomSerializer):
-    class Meta:
-        model = Order
-        fields = ['car']
-
-
-class VerifiedSwagger(CustomSerializer):
+class AttachmentStatusActionSwagger(CustomSerializer):
     class Meta:
         model = CheckStatus
-        fields = ['status']
+        fields = ["status", "description"]
 
 
-class CancelledSwagger(CustomSerializer):
+class VerifiedActionSwagger(CustomSerializer):
+    class Meta:
+        model = CheckStatus
+        fields = ["status", "description"]
+
+
+class CancelledActionSwagger(CustomSerializer):
+    class Meta:
+        model = CheckStatus
+        fields = ["status", "description"]
+
+
+class ChangeCustomerSwagger(CustomSerializer):
     class Meta:
         model = Order
-        fields = []
+        fields = ["customer"]
+
+
+class ChangeCarSwagger(CustomSerializer):
+    class Meta:
+        model = Order
+        fields = ["car"]

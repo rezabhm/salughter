@@ -1,8 +1,10 @@
 from api.v1.buy.production_order.conf import http_404, http_200
 from api.v1.buy.production_order.swagger import VerifiedActionSwagger, ReceivedActionSwagger, FinishedActionSwagger, \
-    DoneActionSwagger, CancelledActionSwagger
+    DoneActionSwagger, CancelledActionSwagger, ChangeOrderInformationSwagger, ChangeCarSwagger, ChangeRequiredSwagger, \
+    ChangeWeightSwagger, ChangeQualitySwagger, ChangePriceSwagger
 from apps.buy.serializer import ProductionOrderSerializerPOST, ProductionOrderSerializer
 from utils.swagger_utils.custom_swagger_generator import custom_swagger_generator, action_swagger_documentation
+
 
 bulk_post_request_decorator = custom_swagger_generator(
 
@@ -113,4 +115,53 @@ action_cancelled_decorator = action_swagger_documentation(
     description='set production order to cancelled',
     serializer_class=CancelledActionSwagger, res={'200': http_200}
 
+)
+
+
+action_change_car_decorator = action_swagger_documentation(
+    summaries='Change car',
+    action_name='change_car',
+    description='Change the assigned car (only allowed before verification)',
+    serializer_class=ChangeCarSwagger,
+    res={'200': http_200, '404': http_404}
+)
+
+action_change_order_information_decorator = action_swagger_documentation(
+    summaries='Change order information',
+    action_name='change_order_information',
+    description='Update order product information (only before verification)',
+    serializer_class=ChangeOrderInformationSwagger,
+    res={'200': http_200, '404': http_404}
+)
+
+action_change_required_decorator = action_swagger_documentation(
+    summaries='Change required weight/number',
+    action_name='change_required',
+    description='Update required weight and number (before receiving)',
+    serializer_class=ChangeRequiredSwagger,
+    res={'200': http_200, '404': http_404}
+)
+
+action_change_weight_decorator = action_swagger_documentation(
+    summaries='Change actual weight',
+    action_name='change_weight',
+    description='Update received weight (near completion)',
+    serializer_class=ChangeWeightSwagger,
+    res={'200': http_200, '404': http_404}
+)
+
+action_change_quality_decorator = action_swagger_documentation(
+    summaries='Change quality',
+    action_name='change_quality',
+    description='Update quality assessment (near completion)',
+    serializer_class=ChangeQualitySwagger,
+    res={'200': http_200, '404': http_404}
+)
+
+action_change_price_decorator = action_swagger_documentation(
+    summaries='Change price',
+    action_name='change_price',
+    description='Update pricing information (only after done)',
+    serializer_class=ChangePriceSwagger,
+    res={'200': http_200, '404': http_404}
 )

@@ -1,6 +1,8 @@
-from django.utils import timezone
+# api/v1/warehouse/transaction/conf.py
+"""
+Standard HTTP response templates for Transaction API operations.
+"""
 
-http_200_transaction = {'message': 'transaction successfully verified'}
-http_400_transaction = {'message': 'you cant verify this transaction because ware house is not active right now.'
-                               f' (date : {timezone.now()})'}
-http_404_transaction = {'message': 'object didint find with your send id'}
+http_200 = {"message": "Operation completed successfully"}
+http_404 = {"message": "Transaction not found with given id"}
+http_400 = {"error": "Invalid operation (e.g., inactive warehouse, already verified)"}

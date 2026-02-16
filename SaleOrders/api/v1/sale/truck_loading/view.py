@@ -1,6 +1,14 @@
+# api/v1/sale/truck_loading/views.py
+"""
+API endpoint for managing TruckLoading documents.
+
+Provides full CRUD operations and comprehensive workflow actions
+for the complete truck loading/unloading lifecycle with strict level-based controls.
+"""
+
 from django.utils.decorators import method_decorator
 
-from api.v1.sale.truck_loading.swagger_decorator import (
+from .swagger_decorator import (
     bulk_post_request_decorator,
     single_post_request_decorator,
     bulk_patch_request_decorator,
@@ -13,10 +21,13 @@ from api.v1.sale.truck_loading.swagger_decorator import (
     action_last_weighting_decorator,
     action_exit_decorator,
     action_cancel_decorator,
+    action_change_car_decorator,
+    action_change_buyer_decorator,
 )
-from api.v1.sale.truck_loading.utils import handle_first_weighting, handle_last_weighting, handle_exit, handle_cancel
+from .utils import action_handler
+
 from apps.sale.documents import TruckLoading
-from apps.sale.serializer import TruckLoadingSerializer, TruckLoadingSerializerPOST, FirstWeightingSerializer, LastWeightingSerializer, ExitSerializer, CancelSerializer
+from apps.sale.serializer import TruckLoadingSerializer, TruckLoadingSerializerPOST
 from utils.CustomAPIView.api_view import CustomAPIView
 
 
@@ -32,106 +43,79 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='action_last_weighting', decorator=action_last_weighting_decorator)
 @method_decorator(name='action_exit', decorator=action_exit_decorator)
 @method_decorator(name='action_cancel', decorator=action_cancel_decorator)
+@method_decorator(name='action_change_car', decorator=action_change_car_decorator)
+@method_decorator(name='action_change_buyer', decorator=action_change_buyer_decorator)
 class TruckLoadingAPIView(CustomAPIView):
     """
-    API view to manage TruckLoading documents via CRUD and workflow actions.
+    Comprehensive API for truck loading/unloading workflow management.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (first_weighting, last_weighting, exit, cancel)
-        - Swagger documentation for all operations.
+    Supports full lifecycle transitions and safe field modifications
+    with strict validation based on current process level.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = TruckLoading
+    lookup_field = 'id'
+    ordering_fields = '-create_at__date'
 
-        # MongoEngine document model
-        self.model = TruckLoading
+    serializer_class = {
+        'GET': TruckLoadingSerializer,
+        'POST': TruckLoadingSerializerPOST,
+        'PATCH': TruckLoadingSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'warehouse_manager', 'scale_operator'],
+        'POST': ['admin', 'warehouse_manager'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create_at__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': TruckLoadingSerializer,
-            'POST': TruckLoadingSerializerPOST,
-            'PATCH': TruckLoadingSerializer,
-            'PERFORM_ACTION': {
-                'first_weighting': FirstWeightingSerializer,
-                'last_weighting': LastWeightingSerializer,
-                'exit': ExitSerializer,
-                'cancel': CancelSerializer,
-            }
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'truck_loading'
-        self.elasticsearch_fields = [
-            "truck_driver_name",
-            "truck_plate",
-            "status",
-        ]
+    elasticsearch_index_name = 'truck_loading'
+    elasticsearch_fields = [
+        "car__car",
+        "car__driver",
+        "buyer",
+        "level",
+        "first_weight__weight",
+        "last_weight__weight",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all TruckLoading documents.
+        return TruckLoading.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All TruckLoading objects.
-        """
-        return TruckLoading.objects()
-
-    def action_first_weighting(self, request, slug=None):
-        """
-        Set first weighting for truck loading.
-        """
-        return handle_first_weighting(
-            user=request.user,
-            slug=slug,
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
             lookup_field=self.lookup_field,
-            validated_data=request.data
+            action_type=action_type,
+            validated_data=request.data,
         )
+
+    # Workflow actions
+    def action_first_weighting(self, request, slug=None):
+        """Record initial truck weight and advance process."""
+        return self._perform_action(request, slug, 'first_weighting')
 
     def action_last_weighting(self, request, slug=None):
-        """
-        Set last weighting for truck loading.
-        """
-        return handle_last_weighting(
-            user=request.user,
-            slug=slug,
-            lookup_field=self.lookup_field,
-            validated_data=request.data
-        )
+        """Record final loaded weight."""
+        return self._perform_action(request, slug, 'last_weighting')
 
     def action_exit(self, request, slug=None):
-        """
-        Set exit for truck loading.
-        """
-        return handle_exit(
-            user=request.user,
-            slug=slug,
-            lookup_field=self.lookup_field,
-            validated_data=request.data
-        )
+        """Complete the loading process and record exit."""
+        return self._perform_action(request, slug, 'exit')
 
     def action_cancel(self, request, slug=None):
-        """
-        Cancel truck loading.
-        """
-        return handle_cancel(
-            user=request.user,
-            slug=slug,
-            lookup_field=self.lookup_field,
-            validated_data=request.data
-        )
+        """Cancel the loading operation."""
+        return self._perform_action(request, slug, 'cancel')
+
+    # Field modification actions
+    def action_change_car(self, request, slug=None):
+        """Update assigned vehicle (only at entrance)."""
+        return self._perform_action(request, slug, 'change_car')
+
+    def action_change_buyer(self, request, slug=None):
+        """Update buyer information."""
+        return self._perform_action(request, slug, 'change_buyer')

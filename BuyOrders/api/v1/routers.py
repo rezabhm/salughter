@@ -18,7 +18,7 @@ router.register('order-purchase-order', PurchaseOrderAPIView)
 
 drf_router = DefaultRouter()
 
-# drf_router.register('core-views-roles', ViewsRolesAPIView, basename='view-roles')
+drf_router.register('core-views-roles', ViewsRolesAPIView, basename='view-roles')
 
 urlpatterns = router.urls
 urlpatterns += drf_router.urls

@@ -1,55 +1,121 @@
-from api.v1.order.purchase_order.conf import status_dict
-from api.v1.order.purchase_order.swagger import *
-from apps.orders.serializers import PurchaseOrderSerializer, PurchaseOrderSerializerPOST
-from utils.swagger_utils.custom_swagger_generator import action_swagger_documentation, custom_swagger_generator
+# api/v1/orders/purchase_order/swagger_decorator.py
 
-bulk_post_request_decorator = custom_swagger_generator(serializer_class=PurchaseOrderSerializerPOST, method='bulk_post', many=True)
-single_post_request_decorator = custom_swagger_generator(serializer_class=PurchaseOrderSerializerPOST, method='single_post', many=False)
-bulk_patch_request_decorator = custom_swagger_generator(serializer_class=PurchaseOrderSerializer, method='bulk_patch', many=True)
-single_patch_request_decorator = custom_swagger_generator(serializer_class=PurchaseOrderSerializer, method='single_patch', many=False)
-bulk_get_decorator = custom_swagger_generator(serializer_class=PurchaseOrderSerializer, method='bulk_get', many=True)
-single_get_decorator = custom_swagger_generator(serializer_class=PurchaseOrderSerializer, method='single_get', many=False)
-bulk_delete_request_decorator = custom_swagger_generator(serializer_class=PurchaseOrderSerializer, method='bulk_delete', many=True)
-single_delete_request_decorator = custom_swagger_generator(serializer_class=PurchaseOrderSerializer, method='single_delete', many=False)
-action_verified_finance_decorator = action_swagger_documentation(
-    summaries='Verify Purchase Order by Finance',
-    action_name='verified_finance',
-    description='Verify the purchase order by finance department, updating approved_by_finance and status to "pending for approved by purchaser" or "rejected by financial".',
-    serializer_class=VerifiedFinanceSwaggerSerializer,
-    res={'200': status_dict['approved_by_finance']}
+"""
+Swagger/OpenAPI decorators for PurchaseOrder API endpoints.
+
+Provides complete documentation for standard CRUD operations
+and all custom workflow actions in the purchase lifecycle.
+"""
+
+from utils.swagger_utils.custom_swagger_generator import custom_swagger_generator, action_swagger_documentation
+
+from apps.orders.serializers import PurchaseOrderSerializer, PurchaseOrderSerializerPOST
+from .swagger import (
+    ApprovedByFinanceSwagger,
+    ApprovedByPurchaserSwagger,
+    PurchasedSwagger,
+    ReceivedSwagger,
+    DoneSwagger,
+    CancelledSwagger,
 )
+from .conf import http_200, http_201, http_404, http_400
+
+
+# Standard CRUD decorators
+bulk_post_request_decorator = custom_swagger_generator(
+    serializer_class=PurchaseOrderSerializerPOST,
+    method='bulk_post',
+    many=True,
+)
+
+single_post_request_decorator = custom_swagger_generator(
+    serializer_class=PurchaseOrderSerializerPOST,
+    method='single_post',
+    many=False,
+)
+
+bulk_patch_request_decorator = custom_swagger_generator(
+    serializer_class=PurchaseOrderSerializer,
+    method='bulk_patch',
+    many=True,
+)
+
+single_patch_request_decorator = custom_swagger_generator(
+    serializer_class=PurchaseOrderSerializer,
+    method='single_patch',
+    many=False,
+)
+
+bulk_get_decorator = custom_swagger_generator(
+    serializer_class=PurchaseOrderSerializer,
+    method='bulk_get',
+    many=True,
+)
+
+single_get_decorator = custom_swagger_generator(
+    serializer_class=PurchaseOrderSerializer,
+    method='single_get',
+    many=False,
+)
+
+bulk_delete_request_decorator = custom_swagger_generator(
+    serializer_class=PurchaseOrderSerializer,
+    method='bulk_delete',
+    many=True,
+)
+
+single_delete_request_decorator = custom_swagger_generator(
+    serializer_class=PurchaseOrderSerializer,
+    method='single_delete',
+    many=False,
+)
+
+
+# Custom workflow action decorators
+action_approved_by_finance_decorator = action_swagger_documentation(
+    summaries='Approve/Reject by Finance',
+    action_name='approved_by_finance',
+    description='Finance department approves or rejects the purchase request, transitioning status accordingly.',
+    serializer_class=ApprovedByFinanceSwagger,
+    res={'200': http_200, '400': http_400, '404': http_404}
+)
+
 action_approved_by_purchaser_decorator = action_swagger_documentation(
-    summaries='Approve Purchase Order by Purchaser',
+    summaries='Approve/Reject by Purchaser',
     action_name='approved_by_purchaser',
-    description='Approve the purchase order by purchaser, updating approved_by_purchaser, estimated_price, planned_purchase_date, and status to "pending for purchased" or "rejected by purchaser".',
-    serializer_class=ApprovedByPurchaserSwaggerSerializer,
-    res={'200': status_dict['approved_by_purchaser']}
+    description='Purchaser approves or rejects, providing estimated price and planned purchase date on approval.',
+    serializer_class=ApprovedByPurchaserSwagger,
+    res={'200': http_200, '400': http_400, '404': http_404}
 )
+
 action_purchased_decorator = action_swagger_documentation(
-    summaries='Mark Purchase Order as Purchased',
+    summaries='Mark as Purchased',
     action_name='purchased',
-    description='Mark the purchase order as purchased, updating purchased, final_price, and status to "pending for received" or "purchased failed".',
-    serializer_class=PurchasedSwaggerSerializer,
-    res={'200': status_dict['purchased']}
+    description='Record purchase execution success/failure and final negotiated price.',
+    serializer_class=PurchasedSwagger,
+    res={'200': http_200, '400': http_400, '404': http_404}
 )
+
 action_received_decorator = action_swagger_documentation(
-    summaries='Mark Purchase Order as Received',
+    summaries='Mark as Received',
     action_name='received',
-    description='Mark the purchase order as received, updating received, have_factor, and status to "add to factor" or "received failed".',
-    serializer_class=ReceivedSwaggerSerializer,
-    res={'200': status_dict['received']}
+    description='Record goods receipt success/failure and whether a factor/invoice was received.',
+    serializer_class=ReceivedSwagger,
+    res={'200': http_200, '400': http_400, '404': http_404}
 )
+
 action_done_decorator = action_swagger_documentation(
-    summaries='Mark Purchase Order as Done',
+    summaries='Mark as Done',
     action_name='done',
-    description='Mark the purchase order as done, updating the status to "done".',
-    serializer_class=DoneSwaggerSerializer,
-    res={'200': status_dict['done']}
+    description='Finalize the purchase order after all steps are completed.',
+    serializer_class=DoneSwagger,
+    res={'200': http_200, '400': http_400, '404': http_404}
 )
+
 action_cancelled_decorator = action_swagger_documentation(
     summaries='Cancel Purchase Order',
     action_name='cancelled',
-    description='Cancel the purchase order by updating the status to "cancelled".',
-    serializer_class=CancelledSwaggerSerializer,
-    res={'200': status_dict['cancelled']}
+    description='Cancel the purchase order at any stage before completion.',
+    serializer_class=CancelledSwagger,
+    res={'200': http_200, '400': http_400, '404': http_404}
 )

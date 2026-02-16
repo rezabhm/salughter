@@ -1,12 +1,20 @@
 #!/bin/bash
+set -e
 
 echo "🔧 Running init_env.py ..."
 python auto_init_env.py
 
+# -----------------------------
+# Collect Static Files
+# -----------------------------
 echo "🧹 Collecting static files ..."
 python manage.py collectstatic --noinput
 
+# -----------------------------
+# Migrations
+# -----------------------------
 echo "📦 Applying migrations ..."
+
 python manage.py makemigrations
 python manage.py makemigrations core
 python manage.py makemigrations accounts
@@ -14,6 +22,9 @@ python manage.py makemigrations product
 
 python manage.py migrate
 
+# -----------------------------
+# Create superuser
+# -----------------------------
 echo "⚙️ Creating superuser (if not exists) ..."
 python manage.py shell -c "
 from django.contrib.auth import get_user_model;
@@ -24,5 +35,9 @@ else:
     print('Superuser already exists.')
 "
 
-echo "🚀 Starting Django server ..."
-python manage.py runserver 0.0.0.0:8000
+# -----------------------------
+# Start Django server with Gunicorn
+# -----------------------------
+echo "🚀 Starting Django server with Gunicorn ..."
+gunicorn configs.wsgi:application --bind 0.0.0.0:8000 --workers 3 &
+wait $DJANGO_PID

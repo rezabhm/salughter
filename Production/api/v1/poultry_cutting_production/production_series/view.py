@@ -1,6 +1,14 @@
+# api/v1/poultry_cutting_production/production_series/views.py
+"""
+API endpoint for managing PoultryCuttingProductionSeries documents.
+
+Provides full CRUD operations and complete workflow actions
+(start, finish, restart) with field modification support.
+"""
+
 from django.utils.decorators import method_decorator
 
-from api.v1.poultry_cutting_production.production_series.swagger_decorator import (
+from .swagger_decorator import (
     bulk_post_request_decorator,
     single_post_request_decorator,
     bulk_patch_request_decorator,
@@ -11,8 +19,11 @@ from api.v1.poultry_cutting_production.production_series.swagger_decorator impor
     single_delete_request_decorator,
     action_start_decorator,
     action_finish_decorator,
+    action_restart_decorator,
+    action_change_product_owner_decorator,
 )
-from api.v1.poultry_cutting_production.production_series.utils import handle_start_finish
+from .utils import action_handler
+
 from apps.poultry_cutting_production.documents import PoultryCuttingProductionSeries
 from apps.poultry_cutting_production.serializers.poultry_cutting_product_series_serializer import (
     PoultryCuttingProductionSeriesSerializer,
@@ -31,78 +42,67 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='single_delete_request', decorator=single_delete_request_decorator)
 @method_decorator(name='action_start', decorator=action_start_decorator)
 @method_decorator(name='action_finish', decorator=action_finish_decorator)
+@method_decorator(name='action_restart', decorator=action_restart_decorator)
+@method_decorator(name='action_change_product_owner', decorator=action_change_product_owner_decorator)
 class PoultryCuttingProductionSeriesAPIView(CustomAPIView):
     """
-    API view to manage PoultryCuttingProductionSeries documents via CRUD and workflow actions.
+    Comprehensive API for managing poultry cutting production series.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (start, finish)
-        - Swagger documentation for all operations.
+    Supports full lifecycle workflow and safe field modifications.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = PoultryCuttingProductionSeries
+    lookup_field = 'id'
+    ordering_fields = '-create__date'
 
-        # MongoEngine document model
-        self.model = PoultryCuttingProductionSeries
+    serializer_class = {
+        'GET': PoultryCuttingProductionSeriesSerializer,
+        'POST': PoultryCuttingProductionSeriesSerializerPOST,
+        'PATCH': PoultryCuttingProductionSeriesSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'production_manager', 'planner'],
+        'POST': ['admin', 'production_manager'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+        'PERFORM_ACTION': ['admin', 'production_manager'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': PoultryCuttingProductionSeriesSerializer,
-            'POST': PoultryCuttingProductionSeriesSerializerPOST,
-            'PATCH': PoultryCuttingProductionSeriesSerializer,
-            'PERFORM_ACTION': {},
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'poultry_cutting_production_series'
-        self.elasticsearch_fields = [
-            "name",
-            "status",
-        ]
+    elasticsearch_index_name = 'poultry_cutting_production_series'
+    elasticsearch_fields = [
+        "product_owner",
+        "status",
+        "start__date",
+        "finished__date",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all PoultryCuttingProductionSeries documents.
+        return PoultryCuttingProductionSeries.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All PoultryCuttingProductionSeries objects.
-        """
-        return PoultryCuttingProductionSeries.objects()
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
+        )
 
     def action_start(self, request, slug=None):
-        """
-        Mark the start of the poultry cutting production series.
-        """
-        return handle_start_finish(
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='start',
-        )
+        """Start the production series."""
+        return self._perform_action(request, slug, 'start')
 
     def action_finish(self, request, slug=None):
-        """
-        Mark the completion of the poultry cutting production series.
-        """
-        return handle_start_finish(
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='finish',
-        )
+        """Finish the production series."""
+        return self._perform_action(request, slug, 'finish')
+
+    def action_restart(self, request, slug=None):
+        """Restart a finished series."""
+        return self._perform_action(request, slug, 'restart')
+
+    def action_change_product_owner(self, request, slug=None):
+        """Update product owner/supplier."""
+        return self._perform_action(request, slug, 'change_product_owner')

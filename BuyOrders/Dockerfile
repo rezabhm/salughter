@@ -1,22 +1,79 @@
-# Base image
-FROM python
+# Dockerfile
+# SlaughterERP - BuyOrders Service
+# Optimized, secure, multi-stage production-ready image
 
-# Set environment variables
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
+# ────────────────────── Stage 1: Builder ──────────────────────
+FROM python:3.12-slim-bookworm AS builder
 
-# Set working directory
+# Prevent .pyc files and enable unbuffered output
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# Install build dependencies in a single layer
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        libpq-dev \
+        gcc \
+        curl && \
+    rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
-# Install dependencies
+# Install Python dependencies in a clean, cache-friendly way
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt
 
-# Copy project files
+# ────────────────────── Stage 2: Runtime ──────────────────────
+FROM python:3.12-slim-bookworm
+
+LABEL org.opencontainers.image.title="SlaughterERP - BuyOrders Service" \
+      org.opencontainers.image.version="1.0" \
+      org.opencontainers.image.authors="Your Team"
+
+# Security & performance settings
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DEBIAN_FRONTEND=noninteractive
+
+# # Create non-root user
+# RUN addgroup --system appgroup && \
+#     adduser --system --ingroup appgroup appuser
+
+# Install only runtime system dependencies
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        libpq5 \
+        netcat-openbsd \
+        curl && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Copy Python environment from builder
+COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
+COPY --from=builder /usr/local/bin /usr/local/bin
+
+# Copy application code
 COPY . .
 
-# Give execution permission to entrypoint
-RUN chmod +x entrypoint.sh
+# Ensure scripts are executable
+RUN chmod +x ./entrypoint.sh
 
-# Run entrypoint as default command
-CMD ["./entrypoint.sh"]
+# # Create required directories and set proper ownership
+# RUN mkdir -p /app/configs/static /app/configs/media && \
+#     chown -R appuser:appgroup /app
+
+# # Switch to non-root user
+# USER appuser
+
+# Expose port
+EXPOSE 8000
+
+# Healthcheck
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:8000${HEALTHCHECK_URL:-/health/} || exit 1
+
+# Entrypoint
+ENTRYPOINT ["./entrypoint.sh"]

@@ -1,6 +1,15 @@
+# api/v1/orders/order/views.py
+"""
+API View for Order management.
+
+Provides full CRUD operations and comprehensive workflow actions
+including attachment confirmation, verification, cancellation,
+and field modifications with strict status-based permissions.
+"""
+
 from django.utils.decorators import method_decorator
 
-from api.v1.order.order.swagger_decorator import (
+from .swagger_decorator import (
     bulk_post_request_decorator,
     single_post_request_decorator,
     bulk_patch_request_decorator,
@@ -12,10 +21,13 @@ from api.v1.order.order.swagger_decorator import (
     action_attachment_status_decorator,
     action_verified_decorator,
     action_cancelled_decorator,
+    action_change_customer_decorator,
+    action_change_car_decorator,
 )
-from api.v1.order.order.utils import handle_attachment_status, handle_verified, handle_cancelled
+from .utils import action_handler
+
 from apps.order.documents import Order
-from apps.order.serializer import OrderSerializer, OrderSerializerPOST, AttachmentStatusSerializer, VerifiedSerializer, CancelledSerializer
+from apps.order.serializer import OrderSerializer, OrderSerializerPOST
 from utils.CustomAPIView.api_view import CustomAPIView
 
 
@@ -30,94 +42,68 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='action_attachment_status', decorator=action_attachment_status_decorator)
 @method_decorator(name='action_verified', decorator=action_verified_decorator)
 @method_decorator(name='action_cancelled', decorator=action_cancelled_decorator)
+@method_decorator(name='action_change_customer', decorator=action_change_customer_decorator)
+@method_decorator(name='action_change_car', decorator=action_change_car_decorator)
 class OrderAPIView(CustomAPIView):
     """
-    API view to manage Order documents via CRUD and workflow actions.
+    Comprehensive API endpoint for managing customer Orders.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (attachment_status, verified, cancelled)
-        - Swagger documentation for all operations.
+    Supports standard CRUD and rich workflow actions with status-aware
+    business rules and full Swagger documentation.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = Order
+    lookup_field = 'id'
+    ordering_fields = '-create__date'
 
-        # MongoEngine document model
-        self.model = Order
+    serializer_class = {
+        'GET': OrderSerializer,
+        'POST': OrderSerializerPOST,
+        'PATCH': OrderSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'manager'],
+        'POST': ['admin'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': OrderSerializer,
-            'POST': OrderSerializerPOST,
-            'PATCH': OrderSerializer,
-            'PERFORM_ACTION': {
-                'attachment_status': AttachmentStatusSerializer,
-                'verified': VerifiedSerializer,
-                'cancelled': CancelledSerializer,
-            }
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'order'
-        self.elasticsearch_fields = [
-            "item_name",
-            "item_count",
-            "status",
-        ]
+    elasticsearch_index_name = 'order'
+    elasticsearch_fields = ["customer", "car__car", "car__driver"]
 
     def get_queryset(self):
-        """
-        Fetch all Order documents.
-
-        Returns:
-            QuerySet: All Order objects.
-        """
         return Order.objects()
 
-    def action_attachment_status(self, request, slug=None):
-        """
-        Set attachment status for order.
-        """
-        return handle_attachment_status(
-            user=request.user,
-            slug=slug,
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
             lookup_field=self.lookup_field,
-            validated_data=request.data
+            action_type=action_type,
+            validated_data=request.data,
         )
+
+    # Workflow actions
+    def action_attachment_status(self, request, slug=None):
+        """Confirm or revoke attachment for the order."""
+        return self._perform_action(request, slug, 'attachment_status')
 
     def action_verified(self, request, slug=None):
-        """
-        Set verified status for order.
-        """
-        return handle_verified(
-            user=request.user,
-            slug=slug,
-            lookup_field=self.lookup_field,
-            validated_data=request.data
-        )
+        """Verify or revert verification of the order."""
+        return self._perform_action(request, slug, 'verified')
 
     def action_cancelled(self, request, slug=None):
-        """
-        Set cancelled status for order.
-        """
-        return handle_cancelled(
-            user=request.user,
-            slug=slug,
-            lookup_field=self.lookup_field,
-            validated_data=request.data
-        )
+        """Cancel the order."""
+        return self._perform_action(request, slug, 'cancelled')
+
+    # Field modification actions
+    def action_change_customer(self, request, slug=None):
+        """Update customer name (only before attachment)."""
+        return self._perform_action(request, slug, 'change_customer')
+
+    def action_change_car(self, request, slug=None):
+        """Update assigned vehicle."""
+        return self._perform_action(request, slug, 'change_car')

@@ -1,7 +1,16 @@
-from apps.poultry_cutting_production.documents import PoultryCuttingExportProduct
-from utils.CustomSerializer.custom_serializer import CustomSerializer
+# api/v1/poultry_cutting_production/export_product/swagger.py
+"""
+Swagger-specific serializers for documenting export product actions.
+"""
 
-class StatusSwaggerSerializer(CustomSerializer):
+from utils.CustomSerializer.custom_serializer import CustomSerializer
+from apps.core.documents import CheckStatus
+
+
+class VerifyActionSwagger(CustomSerializer):
+    """
+    Payload for verifying (or unverifying) an export product.
+    """
     class Meta:
-        model = PoultryCuttingExportProduct
-        fields = []
+        model = CheckStatus
+        fields = ["status", "description"]  # status: True/False, optional description

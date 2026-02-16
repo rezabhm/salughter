@@ -1,8 +1,8 @@
-http_200 = {'message': 'operation completed successfully'}
-http_404 = {'message': 'object not found with slug id'}
+# api/v1/orders/order/conf.py
+"""
+Standard HTTP response templates for Order API operations.
+"""
 
-is_status_dict = {
-    'attachment_status': http_200,
-    'verified': http_200,
-    'cancelled': http_200,
-}
+http_200 = {"message": "Operation completed successfully"}
+http_404 = {"message": "Order not found with given id"}
+http_400 = {"error": "Invalid operation for current order status"}

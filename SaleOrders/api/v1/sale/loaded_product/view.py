@@ -1,6 +1,14 @@
+# api/v1/sale/loaded_product/views.py
+"""
+API endpoint for managing LoadedProduct documents.
+
+Provides full CRUD operations and controlled field modifications
+based on the parent TruckLoading workflow stage.
+"""
+
 from django.utils.decorators import method_decorator
 
-from api.v1.sale.loaded_product.swagger_decorator import (
+from .swagger_decorator import (
     bulk_post_request_decorator,
     single_post_request_decorator,
     bulk_patch_request_decorator,
@@ -9,7 +17,13 @@ from api.v1.sale.loaded_product.swagger_decorator import (
     single_get_decorator,
     bulk_delete_request_decorator,
     single_delete_request_decorator,
+    action_change_product_decorator,
+    action_change_price_decorator,
+    action_change_pricing_basis_decorator,
+    action_change_car_decorator,
 )
+from .utils import action_handler
+
 from apps.sale.documents import LoadedProduct
 from apps.sale.serializer import LoadedProductSerializer, LoadedProductSerializerPOST
 from utils.CustomAPIView.api_view import CustomAPIView
@@ -23,54 +37,70 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='single_get', decorator=single_get_decorator)
 @method_decorator(name='bulk_delete_request', decorator=bulk_delete_request_decorator)
 @method_decorator(name='single_delete_request', decorator=single_delete_request_decorator)
+@method_decorator(name='action_change_product', decorator=action_change_product_decorator)
+@method_decorator(name='action_change_price', decorator=action_change_price_decorator)
+@method_decorator(name='action_change_pricing_basis', decorator=action_change_pricing_basis_decorator)
+@method_decorator(name='action_change_car', decorator=action_change_car_decorator)
 class LoadedProductAPIView(CustomAPIView):
     """
-    API view to manage LoadedProduct documents via CRUD operations.
+    Comprehensive API for managing products loaded onto trucks.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Swagger documentation for all operations.
+    Supports CRUD and safe modifications restricted by loading workflow stage.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = LoadedProduct
+    lookup_field = 'id'
+    ordering_fields = '-created__date'
 
-        # MongoEngine document model
-        self.model = LoadedProduct
+    serializer_class = {
+        'GET': LoadedProductSerializer,
+        'POST': LoadedProductSerializerPOST,
+        'PATCH': LoadedProductSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'warehouse_manager'],
+        'POST': ['admin'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-created__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': LoadedProductSerializer,
-            'POST': LoadedProductSerializerPOST,
-            'PATCH': LoadedProductSerializer,
-            'PERFORM_ACTION': {}
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'loaded_product'
-        self.elasticsearch_fields = [
-            "product_name",
-            "product_count",
-        ]
+    elasticsearch_index_name = 'loaded_product'
+    elasticsearch_fields = [
+        "product__product",
+        "product__product_owner",
+        "price",
+        "is_weight_base",
+        "car__car__car",
+        "car__buyer",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all LoadedProduct documents.
+        return LoadedProduct.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All LoadedProduct objects.
-        """
-        return LoadedProduct.objects()
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
+        )
+
+    def action_change_product(self, request, slug=None):
+        """Update the loaded product."""
+        return self._perform_action(request, slug, 'change_product')
+
+    def action_change_price(self, request, slug=None):
+        """Update unit price."""
+        return self._perform_action(request, slug, 'change_price')
+
+    def action_change_pricing_basis(self, request, slug=None):
+        """Toggle between weight/count based pricing."""
+        return self._perform_action(request, slug, 'change_pricing_basis')
+
+    def action_change_car(self, request, slug=None):
+        """Reassign to different truck loading process."""
+        return self._perform_action(request, slug, 'change_car')

@@ -1,6 +1,14 @@
+# api/v1/production/production_series/views.py
+"""
+API endpoint for managing ProductionSeries documents.
+
+Provides full CRUD operations and complete workflow actions
+(start, finish, restart) with product owner modification.
+"""
+
 from django.utils.decorators import method_decorator
 
-from api.v1.production.production_series.swagger_decorator import (
+from .swagger_decorator import (
     bulk_post_request_decorator,
     single_post_request_decorator,
     bulk_patch_request_decorator,
@@ -11,8 +19,11 @@ from api.v1.production.production_series.swagger_decorator import (
     single_delete_request_decorator,
     action_start_decorator,
     action_finish_decorator,
+    action_restart_decorator,
+    action_change_product_owner_decorator,
 )
-from api.v1.production.production_series.utils import production_series_change_status
+from .utils import action_handler
+
 from apps.production.documents import ProductionSeries
 from apps.production.serializers.production_series_serializer import (
     ProductionSeriesSerializer,
@@ -31,72 +42,67 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='single_delete_request', decorator=single_delete_request_decorator)
 @method_decorator(name='action_start', decorator=action_start_decorator)
 @method_decorator(name='action_finish', decorator=action_finish_decorator)
+@method_decorator(name='action_restart', decorator=action_restart_decorator)
+@method_decorator(name='action_change_product_owner', decorator=action_change_product_owner_decorator)
 class ProductionSeriesAPIView(CustomAPIView):
     """
-    API view to manage ProductionSeries documents via CRUD and workflow actions.
+    Comprehensive API for managing production series lifecycle.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (start, finish)
-        - Swagger documentation for all operations.
+    Supports full workflow transitions and safe field updates.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = ProductionSeries
+    lookup_field = 'id'
+    ordering_fields = '-create__date'
 
-        # MongoEngine document model
-        self.model = ProductionSeries
+    serializer_class = {
+        'GET': ProductionSeriesSerializer,
+        'POST': ProductionSeriesSerializerPOST,
+        'PATCH': ProductionSeriesSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'production_manager'],
+        'POST': ['admin'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+        'PERFORM_ACTION': ['admin', 'production_manager'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': ProductionSeriesSerializer,
-            'POST': ProductionSeriesSerializerPOST,
-            'PATCH': ProductionSeriesSerializer,
-            'PERFORM_ACTION': {},
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'production_series'
-        self.elasticsearch_fields = [
-            "name",
-            "status",
-        ]
+    elasticsearch_index_name = 'production_series'
+    elasticsearch_fields = [
+        "product_owner",
+        "status",
+        "start__date",
+        "finish__date",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all ProductionSeries documents.
+        return ProductionSeries.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All ProductionSeries objects.
-        """
-        return ProductionSeries.objects()
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
+        )
 
     def action_start(self, request, slug=None):
-        """
-        Start a Production Series.
-        """
-        return production_series_change_status(
-            request, slug, self.lookup_field, self.get_queryset(), ps_status='start'
-        )
+        """Start the production series."""
+        return self._perform_action(request, slug, 'start')
 
     def action_finish(self, request, slug=None):
-        """
-        Finish a Production Series.
-        """
-        return production_series_change_status(
-            request, slug, self.lookup_field, self.get_queryset(), ps_status='finish'
-        )
+        """Finish the production series."""
+        return self._perform_action(request, slug, 'finish')
+
+    def action_restart(self, request, slug=None):
+        """Restart a finished series."""
+        return self._perform_action(request, slug, 'restart')
+
+    def action_change_product_owner(self, request, slug=None):
+        """Update product owner."""
+        return self._perform_action(request, slug, 'change_product_owner')

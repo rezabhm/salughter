@@ -1,3 +1,11 @@
+# api/v1/warehouse/warehouse/views.py
+"""
+API endpoint for managing Warehouse documents.
+
+Provides full CRUD operations and management actions
+for activation, naming, description, and type changes.
+"""
+
 from django.utils.decorators import method_decorator
 
 from api.v1.warehouse.warehouse.swagger_decorator import (
@@ -9,9 +17,13 @@ from api.v1.warehouse.warehouse.swagger_decorator import (
     single_get_decorator,
     bulk_delete_request_decorator,
     single_delete_request_decorator,
-    action_change_activation_status_decorator,
+    action_toggle_activation_decorator,
+    action_change_name_decorator,
+    action_change_description_decorator,
+    action_change_type_decorator,
 )
-from api.v1.warehouse.warehouse.utils import handle_activation_status
+from api.v1.warehouse.warehouse.utils import action_handler
+
 from apps.warehouse.documents import Warehouse
 from apps.warehouse.serializer import WarehouseSerializer, WarehouseSerializerPOST
 from utils.CustomAPIView.api_view import CustomAPIView
@@ -25,65 +37,69 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='single_get', decorator=single_get_decorator)
 @method_decorator(name='bulk_delete_request', decorator=bulk_delete_request_decorator)
 @method_decorator(name='single_delete_request', decorator=single_delete_request_decorator)
-@method_decorator(name='action_change_activation_status', decorator=action_change_activation_status_decorator)
+@method_decorator(name='action_toggle_activation', decorator=action_toggle_activation_decorator)
+@method_decorator(name='action_change_name', decorator=action_change_name_decorator)
+@method_decorator(name='action_change_description', decorator=action_change_description_decorator)
+@method_decorator(name='action_change_type', decorator=action_change_type_decorator)
 class WarehouseAPIView(CustomAPIView):
     """
-    API view to manage Warehouse documents via CRUD and workflow actions.
+    Comprehensive API for managing warehouses.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (change_activation_status)
-        - Swagger documentation for all operations.
+    Supports activation control and full configuration updates.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = Warehouse
+    lookup_field = 'id'
+    ordering_fields = 'name'  # Alphabetical for easy lookup
 
-        # MongoEngine document model
-        self.model = Warehouse
+    serializer_class = {
+        'GET': WarehouseSerializer,
+        'POST': WarehouseSerializerPOST,
+        'PATCH': WarehouseSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'warehouse_manager', 'production_manager'],
+        'POST': ['admin'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+        'PERFORM_ACTION': ['admin', 'warehouse_manager'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create_date__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': WarehouseSerializer,
-            'POST': WarehouseSerializerPOST,
-            'PATCH': WarehouseSerializer,
-            'PERFORM_ACTION': {}
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'warehouse'
-        self.elasticsearch_fields = [
-            "name",
-        ]
+    elasticsearch_index_name = 'warehouse'
+    elasticsearch_fields = [
+        "name",
+        "is_active",
+        "is_production_warehouse",
+        "description",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all Warehouse documents.
+        return Warehouse.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All Warehouse objects.
-        """
-        return Warehouse.objects()
-
-    def action_change_activation_status(self, request, slug=None):
-        """
-        Change the activation status of a warehouse.
-        """
-        return handle_activation_status(
-            slug=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id')
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
         )
+
+    def action_toggle_activation(self, request, slug=None):
+        """Activate or deactivate the warehouse."""
+        return self._perform_action(request, slug, 'toggle_activation')
+
+    def action_change_name(self, request, slug=None):
+        """Update warehouse name (unique)."""
+        return self._perform_action(request, slug, 'change_name')
+
+    def action_change_description(self, request, slug=None):
+        """Update warehouse description."""
+        return self._perform_action(request, slug, 'change_description')
+
+    def action_change_type(self, request, slug=None):
+        """Switch warehouse type (production/storage)."""
+        return self._perform_action(request, slug, 'change_type')

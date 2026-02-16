@@ -1,6 +1,17 @@
+# api/v1/production/import_product/views.py
+"""
+API endpoints for managing import products in production.
+
+Includes:
+- Vehicle imports with 7-step weighing and loss tracking
+- Warehouse imports with production timing
+- Full workflow control (plan, verify, cancel, step progression)
+"""
+
 from django.utils.decorators import method_decorator
 
-from api.v1.production.import_product.swagger_decorator import (
+from .swagger_decorator import (
+    # Vehicle import decorators
     bulk_post_request_decorator,
     single_post_request_decorator,
     bulk_patch_request_decorator,
@@ -19,6 +30,8 @@ from api.v1.production.import_product.swagger_decorator import (
     action_fifth_step_decorator,
     action_sixth_step_decorator,
     action_seventh_step_decorator,
+
+    # Warehouse import decorators
     bulk_post_request_from_warehouse_decorator,
     single_post_request_from_warehouse_decorator,
     bulk_patch_request_from_warehouse_decorator,
@@ -33,13 +46,12 @@ from api.v1.production.import_product.swagger_decorator import (
     action_start_from_warehouse_decorator,
     action_finish_from_warehouse_decorator,
 )
-from api.v1.production.import_product.utils import handle_steps, handle_status, handle_start_finish
+from .utils import action_handler
+
 from apps.production.documents import ImportProduct, ImportProductFromWareHouse
 from apps.production.serializers.import_product_serializer import (
-    ImportProductSerializer,
-    ImportProductSerializerPOST,
-    ImportProductFromWareHouseSerializer,
-    ImportProductFromWareHouseSerializerPOST,
+    ImportProductSerializer, ImportProductSerializerPOST,
+    ImportProductFromWareHouseSerializer, ImportProductFromWareHouseSerializerPOST,
 )
 from utils.CustomAPIView.api_view import CustomAPIView
 
@@ -64,147 +76,64 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='action_seventh_step', decorator=action_seventh_step_decorator)
 class ImportProductByCarAPIView(CustomAPIView):
     """
-    API view to manage ImportProduct documents via CRUD and workflow actions.
-
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (planned, cancel, verify, and 7 steps)
-        - Swagger documentation for all operations.
+    API for vehicle-based imports with 7-step slaughter process.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = ImportProduct
+    lookup_field = 'id'
+    ordering_fields = '-create__date'
 
-        # MongoEngine document model
-        self.model = ImportProduct
+    serializer_class = {
+        'GET': ImportProductSerializer,
+        'POST': ImportProductSerializerPOST,
+        'PATCH': ImportProductSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'scale_operator', 'quality_control'],
+        'POST': ['admin', 'warehouse_manager'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+        'PERFORM_ACTION': ['admin', 'scale_operator', 'production_manager'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': ImportProductSerializer,
-            'POST': ImportProductSerializerPOST,
-            'PATCH': ImportProductSerializer,
-            'PERFORM_ACTION': {},
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'import_product'
-        self.elasticsearch_fields = [
-            "product_name",
-            "quantity",
-            "status",
-        ]
+    elasticsearch_index_name = 'import_product'
+    elasticsearch_fields = [
+        "level",
+        "slaughter_type",
+        "order_type",
+        "car__car",
+        "agriculture__agriculture",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all ImportProduct documents.
+        return ImportProduct.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All ImportProduct objects.
-        """
-        return ImportProduct.objects()
-
-    def action_planned(self, request, slug=None):
-        """
-        Plan the Import Product.
-        """
-        return handle_status(
-            user=request.user_payload['username'],
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
             slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='is_planned',
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
+            model=ImportProduct,
         )
 
-    def action_cancel(self, request, slug=None):
-        """
-        Cancel the Import Product.
-        """
-        return handle_status(
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='is_cancelled',
-        )
+    # Status actions
+    def action_planned(self, request, slug=None): return self._perform_action(request, slug, 'is_planned')
+    def action_cancel(self, request, slug=None): return self._perform_action(request, slug, 'is_cancelled')
+    def action_verify(self, request, slug=None): return self._perform_action(request, slug, 'is_verified')
 
-    def action_verify(self, request, slug=None):
-        """
-        Verify the Import Product.
-        """
-        return handle_status(
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='is_verified',
-        )
-
-    def action_first_step(self, request, slug=None):
-        """
-        Record entrance to slaughter time.
-        """
-        return handle_steps(
-            request=request, slug=slug, lookup_field=getattr(self, 'lookup_field', 'id'), step=1
-        )
-
-    def action_second_step(self, request, slug=None):
-        """
-        Register full weight, source weight, cage number, and number of products per cage.
-        """
-        return handle_steps(
-            request=request, slug=slug, lookup_field=getattr(self, 'lookup_field', 'id'), step=2
-        )
-
-    def action_third_step(self, request, slug=None):
-        """
-        Mark the start of production.
-        """
-        return handle_steps(
-            request=request, slug=slug, lookup_field=getattr(self, 'lookup_field', 'id'), step=3
-        )
-
-    def action_fourth_step(self, request, slug=None):
-        """
-        Mark the end of production.
-        """
-        return handle_steps(
-            request=request, slug=slug, lookup_field=getattr(self, 'lookup_field', 'id'), step=4
-        )
-
-    def action_fifth_step(self, request, slug=None):
-        """
-        Register empty weight, losses, fuel usage, and other production details.
-        """
-        return handle_steps(
-            request=request, slug=slug, lookup_field=getattr(self, 'lookup_field', 'id'), step=5
-        )
-
-    def action_sixth_step(self, request, slug=None):
-        """
-        Mark the exit from slaughter.
-        """
-        return handle_steps(
-            request=request, slug=slug, lookup_field=getattr(self, 'lookup_field', 'id'), step=6
-        )
-
-    def action_seventh_step(self, request, slug=None):
-        """
-        Register final product slaughter number.
-        """
-        return handle_steps(
-            request=request, slug=slug, lookup_field=getattr(self, 'lookup_field', 'id'), step=7
-        )
+    # Step actions (action_type as string "1" to "7")
+    def action_first_step(self, request, slug=None): return self._perform_action(request, slug, '1')
+    def action_second_step(self, request, slug=None): return self._perform_action(request, slug, '2')
+    def action_third_step(self, request, slug=None): return self._perform_action(request, slug, '3')
+    def action_fourth_step(self, request, slug=None): return self._perform_action(request, slug, '4')
+    def action_fifth_step(self, request, slug=None): return self._perform_action(request, slug, '5')
+    def action_sixth_step(self, request, slug=None): return self._perform_action(request, slug, '6')
+    def action_seventh_step(self, request, slug=None): return self._perform_action(request, slug, '7')
 
 
 @method_decorator(name='bulk_post_request', decorator=bulk_post_request_from_warehouse_decorator)
@@ -222,113 +151,50 @@ class ImportProductByCarAPIView(CustomAPIView):
 @method_decorator(name='action_finish', decorator=action_finish_from_warehouse_decorator)
 class ImportProductFromWareHouseAPIView(CustomAPIView):
     """
-    API view to manage ImportProductFromWareHouse documents via CRUD and workflow actions.
-
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (planned, cancel, verify, start, finish)
-        - Swagger documentation for all operations.
+    API for warehouse-based imports to production.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = ImportProductFromWareHouse
+    lookup_field = 'id'
+    ordering_fields = '-create_date__date'
 
-        # MongoEngine document model
-        self.model = ImportProductFromWareHouse
+    serializer_class = {
+        'GET': ImportProductFromWareHouseSerializer,
+        'POST': ImportProductFromWareHouseSerializerPOST,
+        'PATCH': ImportProductFromWareHouseSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'warehouse_manager'],
+        'POST': ['admin', 'warehouse_manager'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+        'PERFORM_ACTION': ['admin', 'warehouse_manager'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': ImportProductFromWareHouseSerializer,
-            'POST': ImportProductFromWareHouseSerializerPOST,
-            'PATCH': ImportProductFromWareHouseSerializer,
-            'PERFORM_ACTION': {},
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'import_product_from_warehouse'
-        self.elasticsearch_fields = [
-            "product_name",
-            "quantity",
-            "status",
-        ]
+    elasticsearch_index_name = 'import_product_from_warehouse'
+    elasticsearch_fields = [
+        "product_description__warehouse_unit",
+        "is_verified__status",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all ImportProductFromWareHouse documents.
+        return ImportProductFromWareHouse.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All ImportProductFromWareHouse objects.
-        """
-        return ImportProductFromWareHouse.objects()
-
-    def action_planned(self, request, slug=None):
-        """
-        Plan the Import Product From Warehouse.
-        """
-        return handle_status(
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
             model=ImportProductFromWareHouse,
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='is_planned',
         )
 
-    def action_cancel(self, request, slug=None):
-        """
-        Cancel the Import Product From Warehouse.
-        """
-        return handle_status(
-            model=ImportProductFromWareHouse,
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='is_cancelled',
-        )
-
-    def action_verify(self, request, slug=None):
-        """
-        Verify the Import Product From Warehouse.
-        """
-        return handle_status(
-            model=ImportProductFromWareHouse,
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='is_verified',
-        )
-
-    def action_start(self, request, slug=None):
-        """
-        Start production for Import Product From Warehouse.
-        """
-        return handle_start_finish(
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='production_start_date',
-        )
-
-    def action_finish(self, request, slug=None):
-        """
-        Finish production for Import Product From Warehouse.
-        """
-        return handle_start_finish(
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='production_finished_date',
-        )
+    def action_planned(self, request, slug=None): return self._perform_action(request, slug, 'is_planned')
+    def action_cancel(self, request, slug=None): return self._perform_action(request, slug, 'is_cancelled')
+    def action_verify(self, request, slug=None): return self._perform_action(request, slug, 'is_verified')
+    def action_start(self, request, slug=None): return self._perform_action(request, slug, 'production_start_date')
+    def action_finish(self, request, slug=None): return self._perform_action(request, slug, 'production_finished_date')

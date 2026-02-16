@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from api.v1.accounts.contact_view import ContactAdminAPIView, ContactAPIView
+from api.v1.accounts.contact.view import ContactAdminAPIView, ContactAPIView
 from api.v1.accounts.role_view import AdminRoleAPIView
 from api.v1.accounts.users_view import UsersAdminAPIView, UsersAPIView
 from api.v1.core_ownership.agriculture_view import AgricultureAPIView, AgricultureAdminAPIView

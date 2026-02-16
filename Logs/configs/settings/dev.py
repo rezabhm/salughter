@@ -1,112 +1,69 @@
-from configs.settings.base import *
-
+"""
+Development environment settings
+"""
+from .base import *
 from datetime import timedelta
+import os
 
-DEBUG = True
-ALLOWED_HOSTS = ['*']
+# Debug & hosts
+DEBUG = os.getenv("DJANGO_DEBUG", "True") == "True"
+ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",")
 
-# Database
-# https://docs.djangoproject.com/en/5.0/ref/settings/#databases
-
+# PostgreSQL (works both locally and in Docker dev)
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',  # استفاده از PostgreSQL
-        'NAME': 'SlaughterERP_Logs',  # نام دیتابیس PostgreSQL
-        'USER': 'postgres',  # نام کاربری دیتابیس
-        'PASSWORD': 'rezabhm:1290',  # رمز عبور دیتابیس
-        'HOST': 'localhost',  # آدرس سرور دیتابیس (localhost برای دیتابیس محلی)
-        'PORT': '5432',  # پورت دیتابیس (پورت پیش‌فرض PostgreSQL)
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.getenv("POSTGRES_DB", "SlaughterERP_Logs"),
+        "USER": os.getenv("POSTGRES_USER", "postgres"),
+        "PASSWORD": os.getenv("POSTGRES_PASSWORD", "rezabhm1290"),
+        "HOST": os.getenv("POSTGRES_HOST", "localhost"),
+        "PORT": os.getenv("POSTGRES_PORT", "5432"),
     }
 }
 
-
-# Cors headers Config
-CORS_ALLOW_ALL_ORIGINS = True
-
-CORS_ALLOW_HEADERS = [
-    "accept",
-    "authorization",
-    "content-type",
-    "user-agent",
-    "x-csrftoken",
-    "x-requested-with",
-]
-
-CORS_ALLOW_METHODS = [
-    "GET",
-    "POST",
-    "PUT",
-    "PATCH",
-    "DELETE",
-    "OPTIONS",
-]
-
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:3000",  # Example: React frontend
-    # "https://your-production-domain.com",
-]
-
-# بارگذاری کلید عمومی از فایل PEM
-with open('configs/settings/jwt/public_key.pem', 'rb') as public_key_file:
-    JWT_PUBLIC_KEY = public_key_file.read()
-
-# JWT settings
-SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),  # Set token expiration time
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=5),     # Refresh token expiration time
-    'ROTATE_REFRESH_TOKENS': False,  # You can set to True for refreshing access tokens
-    'BLACKLIST_AFTER_ROTATION': True,  # Optional: blacklisting old refresh tokens
-    'ALGORITHM': 'RS256',  # You can change the algorithm to your preference
-    # 'SIGNING_KEY': JWT_SECRET_KEY,  # Set your secret key (should be a strong, unique key)
-    'VERIFYING_KEY': JWT_PUBLIC_KEY,
-    # 'AUDIENCE': None,
-    # 'ISSUER': None,
-}
-
-
-# mongoDB settings
+# MongoDB
 MONGODB_SETTINGS = {
-    "db": "SlaughterERP_Logs",
-    "host": "mongodb://localhost:27017/SlaughterERP_Logs",
+    "db": os.getenv("MONGODB_DB", "SlaughterERP_Logs"),
+    "host": os.getenv("MONGODB_URI", "mongodb://localhost:27017/SlaughterERP_Logs"),
 }
 
-# microservice data
-MICROSERVICE_URL = {
+# CORS
+CORS_ALLOW_ALL_ORIGINS = os.getenv("CORS_ALLOW_ALL_ORIGINS", "True") == "True"
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000").split(",")
+    if origin.strip()
+]
 
-    # 'test_token': 'http://127.0.0.1:8000/api/v1/admin/accounts/role/',
-    # 'login': 'http://127.0.0.1:8000/api/v1/auth/login',
-    #
-    # 'product': 'http://127.0.0.1:8000/api/v1/admin/product/product/',
-    # 'product_owner': 'http://127.0.0.1:8000/api/v1/admin/ownership/product-owner/',
-    # 'car': 'http://127.0.0.1:8000/api/v1/admin/transportation/car/',
-    # 'driver': 'http://127.0.0.1:8000/api/v1/admin/transportation/driver/',
-    # 'agriculture': 'http://127.0.0.1:8000/api/v1/admin/ownership/agriculture/',
-    # 'city': 'http://127.0.0.1:8000/api/v1/admin/ownership/city/',
+# JWT – load public key
+public_key_path = os.getenv("JWT_PUBLIC_KEY_PATH", "configs/settings/jwt/public_key.pem")
+if os.path.exists(public_key_path):
+    with open(public_key_path, "rb") as f:
+        JWT_PUBLIC_KEY = f.read()
+else:
+    raise FileNotFoundError(f"JWT public key not found at {public_key_path}")
 
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(hours=int(os.getenv("JWT_ACCESS_HOURS", "1"))),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=int(os.getenv("JWT_REFRESH_DAYS", "5"))),
+    "ALGORITHM": os.getenv("JWT_ALGORITHM", "RS256"),
+    "VERIFYING_KEY": JWT_PUBLIC_KEY,
+    "ROTATE_REFRESH_TOKENS": False,
+    "BLACKLIST_AFTER_ROTATION": True,
 }
 
+# Microservice authentication credentials
 MICROSERVICE_CONFIGS = {
-
-    'SlaughterERP': {
-        'username': 'service_buy_orders',
-        'password': '12345'
+    "SlaughterERP": {
+        "username": os.getenv("MS_SLAUGHTERERP_USERNAME", "service_logs"),
+        "password": os.getenv("MS_SLAUGHTERERP_PASSWORD", "12345"),
     }
-
 }
-#
-# # Redis Configs
-# CACHES = {
-#     "default": {
-#         "BACKEND": "django_redis.cache.RedisCache",
-#         "LOCATION": "redis://127.0.0.1:6379/1",  # دیتابیس ۱ از ردیس
-#         "OPTIONS": {
-#             "CLIENT_CLASS": "django_redis.client.DefaultClient",
-#         }
-#     }
-# }
-#
-#
-# # celery Settings
-# CELERY_BROKER_URL = 'amqp://localhost'
-# CELERY_ACCEPT_CONTENT = ['json']
-# CELERY_TASK_SERIALIZER = 'json'
+
+# Microservice endpoint URLs (your code expects this dict)
+MICROSERVICE_URL = {
+    # Uncomment and set in .env when needed
+    # "test_token": "http://127.0.0.1:8000/api/v1/admin/accounts/role/",
+    # "login": "http://127.0.0.1:8000/api/v1/auth/login",
+    # "product": "http://127.0.0.1:8000/api/v1/admin/product/product/",
+}

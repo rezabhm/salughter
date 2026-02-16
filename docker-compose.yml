@@ -1,0 +1,383 @@
+# docker-compose.yml
+# SlaughterERP - Full Microservices Stack (Development & Production Ready)
+# Clean, secure, modular, and enterprise-grade
+
+services:
+  # ====================== Shared PostgreSQL ======================
+  postgres:
+    image: postgres:15-alpine
+    container_name: slaughter_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: user1234
+      POSTGRES_DB: postgres
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - slaughter_net
+
+  # ====================== Automatic Database Creation ======================
+  db-init:
+    image: postgres:15-alpine
+    container_name: slaughter_db_init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-user1234}
+    command: >
+      bash -c "
+        echo 'Creating microservice databases...'
+    
+        psql -h postgres -U postgres <<'EOF'
+        CREATE DATABASE \"slaughtererp\"
+          WITH TEMPLATE template0
+          ENCODING 'UTF8'
+          LC_COLLATE 'en_US.UTF-8'
+          LC_CTYPE 'en_US.UTF-8';
+    
+        CREATE DATABASE \"SlaughterERP_BuyOrders\"
+          WITH TEMPLATE template0
+          ENCODING 'UTF8'
+          LC_COLLATE 'en_US.UTF-8'
+          LC_CTYPE 'en_US.UTF-8';
+    
+        CREATE DATABASE \"SlaughterERP_SaleOrders\"
+          WITH TEMPLATE template0
+          ENCODING 'UTF8'
+          LC_COLLATE 'en_US.UTF-8'
+          LC_CTYPE 'en_US.UTF-8';
+    
+        CREATE DATABASE \"SlaughterERP_WarehouseManagement\"
+          WITH TEMPLATE template0
+          ENCODING 'UTF8'
+          LC_COLLATE 'en_US.UTF-8'
+          LC_CTYPE 'en_US.UTF-8';
+    
+        CREATE DATABASE \"SlaughterERP_Production\"
+          WITH TEMPLATE template0
+          ENCODING 'UTF8'
+          LC_COLLATE 'en_US.UTF-8'
+          LC_CTYPE 'en_US.UTF-8';
+    
+        CREATE DATABASE \"SlaughterERP_Logs\"
+          WITH TEMPLATE template0
+          ENCODING 'UTF8'
+          LC_COLLATE 'en_US.UTF-8'
+          LC_CTYPE 'en_US.UTF-8';
+        EOF
+    
+        echo 'All databases created successfully!'
+      "
+
+    networks:
+      - slaughter_net
+
+  # ====================== Shared Services ======================
+  mongodb:
+    image: mongo:7.0
+    container_name: slaughter_mongodb
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27017:27017"
+    networks:
+      - slaughter_net
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: slaughter_redis
+    restart: unless-stopped
+    command: redis-server --save 60 1 --loglevel warning
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - slaughter_net
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: slaughter_rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - slaughter_net
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    container_name: slaughter_elasticsearch
+    environment:
+      - node.name=es01
+      - cluster.name=docker-cluster
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - xpack.security.transport.ssl.enabled=false
+      - "ES_JAVA_OPTS=-Xms1g -Xmx1g"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9200"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - slaughter_net
+
+  # ====================== Core Service (Accounts, Product, etc.) ======================
+  slaughter_core:
+    build: ./slaughterERP
+    container_name: slaughter_core
+    restart: unless-stopped
+    env_file: ./slaughterERP/.env
+    environment:
+      RUN_MODE: stack
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: slaughtererp
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: user1234
+    volumes:
+      - ./slaughterERP:/app:cached
+      - jwt_keys:/app/configs/settings/jwt
+      - static_core:/app/configs/static
+      - media_core:/app/configs/media
+    ports:
+      - "8000:8000"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    networks:
+      - slaughter_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000${HEALTHCHECK_URL:-/health/}"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # ====================== Logs Service ======================
+  slaughter_logs:
+    build: ./Logs
+    container_name: slaughter_logs
+    restart: unless-stopped
+    env_file: ./Logs/.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: SlaughterERP_Logs
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: user1234
+      MONGODB_URI: mongodb://slaughter_mongodb:27017/SlaughterERP_Logs
+    volumes:
+      - ./Logs:/app:cached
+      - static_logs:/app/configs/static
+      - media_logs:/app/configs/media
+    ports:
+      - "8010:8000"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      mongodb:
+        condition: service_started
+    networks:
+      - slaughter_net
+
+  # ====================== BuyOrders Service ======================
+  slaughter_buy_orders:
+    build: ./BuyOrders
+    container_name: slaughter_buy_orders
+    restart: unless-stopped
+    env_file: ./BuyOrders/.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: SlaughterERP_BuyOrders
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: user1234
+      MONGODB_URI: mongodb://slaughter_mongodb:27017/SlaughterERP_BuyOrders
+      LOG_SERVER_ENDPOINT: http://slaughter_logs:8000/api/v1/logs/c/
+    volumes:
+      - ./BuyOrders:/app:cached
+      - static_buy:/app/configs/static
+      - media_buy:/app/configs/media
+    ports:
+      - "8001:8000"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+      slaughter_core:
+        condition: service_started
+    networks:
+      - slaughter_net
+
+  # ====================== SaleOrders Service ======================
+  slaughter_sale_orders:
+    build: ./SaleOrders
+    container_name: slaughter_sale_orders
+    restart: unless-stopped
+    env_file: ./SaleOrders/.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: SlaughterERP_SaleOrders
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: user1234
+      MONGODB_URI: mongodb://slaughter_mongodb:27017/SlaughterERP_SaleOrders
+      LOG_SERVER_ENDPOINT: http://slaughter_logs:8000/api/v1/logs/c/
+    volumes:
+      - ./SaleOrders:/app:cached
+      - static_sale:/app/configs/static
+      - media_sale:/app/configs/media
+    ports:
+      - "8002:8000"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+      slaughter_core:
+        condition: service_started
+    networks:
+      - slaughter_net
+
+  # ====================== WarehouseManagement Service ======================
+  slaughter_warehouse:
+    build: ./WarehouseManagement
+    container_name: slaughter_warehouse
+    restart: unless-stopped
+    env_file: ./WarehouseManagement/.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: SlaughterERP_Warehouse
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: user1234
+      MONGODB_URI: mongodb://slaughter_mongodb:27017/SlaughterERP_Warehouse
+      LOG_SERVER_ENDPOINT: http://slaughter_logs:8000/api/v1/logs/c/
+    volumes:
+      - ./WarehouseManagement:/app:cached
+      - static_warehouse:/app/configs/static
+      - media_warehouse:/app/configs/media
+    ports:
+      - "8003:8000"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+      slaughter_core:
+        condition: service_started
+    networks:
+      - slaughter_net
+
+  # ====================== Production Service ======================
+  slaughter_production:
+    build: ./Production
+    container_name: slaughter_production
+    restart: unless-stopped
+    env_file: ./Production/.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: SlaughterERP_Production
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: user1234
+      MONGODB_URI: mongodb://slaughter_mongodb:27017/SlaughterERP_Production
+      LOG_SERVER_ENDPOINT: http://slaughter_logs:8000/api/v1/logs/c/
+    volumes:
+      - ./Production:/app:cached
+      - static_production:/app/configs/static
+      - media_production:/app/configs/media
+    ports:
+      - "8004:8000"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+      slaughter_core:
+        condition: service_started
+    networks:
+      - slaughter_net
+
+# ====================== Volumes (همه اضافه شدن!) ======================
+volumes:
+  pg_data:
+    name: slaughter_pg_data
+  mongo_data:
+    name: slaughter_mongo_data
+  es_data:
+    name: slaughter_es_data
+  redis_data:
+    name: slaughter_redis_data
+  jwt_keys:
+    name: slaughter_jwt_keys
+
+  # Core service
+  static_core:
+  media_core:
+
+  # Microservices
+  static_logs:
+  media_logs:
+  static_buy:
+  media_buy:
+  static_sale:
+  media_sale:
+  static_warehouse:
+  media_warehouse:
+  static_production:
+  media_production:
+
+# ====================== Network ======================
+networks:
+  slaughter_net:
+    driver: bridge
+    name: slaughter_network

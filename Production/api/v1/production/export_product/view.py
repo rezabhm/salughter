@@ -1,6 +1,14 @@
+# api/v1/production/export_product/views.py
+"""
+API endpoint for managing ExportProduct documents.
+
+Provides full CRUD operations and workflow/field actions
+for verification and pre-verification modifications.
+"""
+
 from django.utils.decorators import method_decorator
 
-from api.v1.production.export_product.swagger_decorator import (
+from .swagger_decorator import (
     bulk_post_request_decorator,
     single_post_request_decorator,
     bulk_patch_request_decorator,
@@ -10,10 +18,17 @@ from api.v1.production.export_product.swagger_decorator import (
     bulk_delete_request_decorator,
     single_delete_request_decorator,
     action_verify_decorator,
+    action_change_receiver_unit_decorator,
+    action_change_product_decorator,
+    action_change_product_information_decorator,
 )
-from api.v1.production.export_product.utils import handle_status
+from .utils import action_handler
+
 from apps.production.documents import ExportProduct
-from apps.production.serializers.export_product_serializer import ExportProductSerializer, ExportProductSerializerPOST
+from apps.production.serializers.export_product_serializer import (
+    ExportProductSerializer,
+    ExportProductSerializerPOST,
+)
 from utils.CustomAPIView.api_view import CustomAPIView
 
 
@@ -26,67 +41,68 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='bulk_delete_request', decorator=bulk_delete_request_decorator)
 @method_decorator(name='single_delete_request', decorator=single_delete_request_decorator)
 @method_decorator(name='action_verify', decorator=action_verify_decorator)
+@method_decorator(name='action_change_receiver_unit', decorator=action_change_receiver_unit_decorator)
+@method_decorator(name='action_change_product', decorator=action_change_product_decorator)
+@method_decorator(name='action_change_product_information', decorator=action_change_product_information_decorator)
 class ExportProductAPIView(CustomAPIView):
     """
-    API view to manage ExportProduct documents via CRUD and workflow actions.
+    Comprehensive API for managing exported products from production.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (verify)
-        - Swagger documentation for all operations.
+    Supports verification by receiver and pre-verification corrections.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = ExportProduct
+    lookup_field = 'id'
+    ordering_fields = '-create__date'
 
-        # MongoEngine document model
-        self.model = ExportProduct
+    serializer_class = {
+        'GET': ExportProductSerializer,
+        'POST': ExportProductSerializerPOST,
+        'PATCH': ExportProductSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'delivery_unit', 'production_manager'],
+        'POST': ['admin', 'production_manager'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+        'PERFORM_ACTION': ['admin', 'delivery_unit', 'production_manager'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': ExportProductSerializer,
-            'POST': ExportProductSerializerPOST,
-            'PATCH': ExportProductSerializer,
-            'PERFORM_ACTION': {},
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'export_product'
-        self.elasticsearch_fields = [
-            "product_name",
-            "quantity",
-            "status",
-        ]
+    elasticsearch_index_name = 'export_product'
+    elasticsearch_fields = [
+        "product",
+        "receiver_delivery_unit",
+        "is_verified_by_receiver_delivery_unit_user__status",
+        "production_series__id",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all ExportProduct documents.
+        return ExportProduct.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All ExportProduct objects.
-        """
-        return ExportProduct.objects()
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
+        )
 
     def action_verify(self, request, slug=None):
-        """
-        Verify the export product.
-        """
-        return handle_status(
-            user=request.user_payload['username'],
-            slug=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-        )
+        """Verify or unverify the export by receiver unit."""
+        return self._perform_action(request, slug, 'verify')
+
+    def action_change_receiver_unit(self, request, slug=None):
+        """Update delivery unit before verification."""
+        return self._perform_action(request, slug, 'change_receiver_unit')
+
+    def action_change_product(self, request, slug=None):
+        """Update product code/name before verification."""
+        return self._perform_action(request, slug, 'change_product')
+
+    def action_change_product_information(self, request, slug=None):
+        """Update quantity/weight before verification."""
+        return self._perform_action(request, slug, 'change_product_information')

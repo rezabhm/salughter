@@ -14,15 +14,19 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.conf import settings
 from django.contrib import admin
+from django.http import JsonResponse
 from django.urls import path, include
 from django.views.decorators.csrf import csrf_exempt
 from drf_yasg import openapi
 from drf_yasg.views import get_schema_view
 from graphene_django.views import GraphQLView
 from rest_framework import permissions
+from django.conf.urls.static import static
 
 from GraphQL.schema import schema
+from configs.home_view import home_view
 
 schema_view = get_schema_view(
 
@@ -41,7 +45,8 @@ schema_view = get_schema_view(
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('', include('django_prometheus.urls')),
+    path('', home_view, name='home'),
+    path('health/', lambda request: JsonResponse({'status': 'ok'})),
 
     # documentation
     path('api-docs/swagger/', schema_view.with_ui('swagger', cache_timeout=0), name='schema-swagger-ui'),
@@ -54,3 +59,6 @@ urlpatterns = [
     # GraphQL endpoint
     path("graph-ql/", csrf_exempt(GraphQLView.as_view(graphiql=True, schema=schema))),
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

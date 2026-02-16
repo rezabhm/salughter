@@ -1,55 +1,97 @@
+# api/v1/orders/order/utils.py
+"""
+Utility functions for Order workflow actions.
+
+Handles status validation, field updates, CheckStatus creation,
+and consistent response generation. Mirrors ProductionOrder pattern
+for maintainability and consistency across modules.
+"""
+
 from django.http import JsonResponse
-from rest_framework import status
-from api.v1.order.order.conf import http_404, is_status_dict
-from apps.core.documents import DateUser, CheckStatus, Car
+from rest_framework import status as http_status
+
 from apps.order.documents import Order
+from apps.core.documents import CheckStatus, DateUser
 from utils.models_utils import get_model_object
 
-
-def set_status_400_status(slug_id):
-    return http_404
+from .constants import ACTION_ALLOWED_STATUS
 
 
-def handle_attachment_status(user, slug, lookup_field, validated_data, model=Order):
-    obj = get_model_object(model, {lookup_field: slug})
+# Response templates
+SUCCESS_RESPONSE = {"message": "Operation completed successfully"}
+NOT_FOUND_RESPONSE = {"message": "Order not found"}
+INVALID_STATE_RESPONSE = {"error": "Invalid operation for current order status"}
+
+
+def _get_current_derived_status(obj: Order) -> str:
+    """
+    Derive current logical status from CheckStatus fields.
+    """
+    if obj.cancelled and obj.cancelled.status:
+        return "cancelled"
+    if obj.verified and obj.verified.status:
+        return "verified"
+    if obj.attachment_status and obj.attachment_status.status:
+        return "attachment_confirmed"
+    return "pending_attachment"
+
+
+def _validate_action_status(current_status: str, action_type: str) -> bool:
+    allowed = ACTION_ALLOWED_STATUS.get(action_type, [])
+    return current_status in allowed
+
+
+def action_handler(
+    user: str,
+    slug_id: str,
+    lookup_field: str,
+    action_type: str,
+    validated_data: dict,
+    model=Order,
+):
+    """
+    Central handler for all custom actions on Order.
+
+    Validates current state, performs updates, saves, and returns standardized response.
+    """
+    obj = get_model_object(model, {lookup_field: slug_id})
     if not obj:
-        return JsonResponse(data=set_status_400_status(slug), status=status.HTTP_404_NOT_FOUND)
+        return JsonResponse(NOT_FOUND_RESPONSE, status=http_status.HTTP_404_NOT_FOUND)
 
-    car_id = validated_data.get('car')
-    if not car_id:
-        return JsonResponse(data={'message': 'car id didnt find in request data'}, status=status.HTTP_404_NOT_FOUND)
+    current_status = _get_current_derived_status(obj)
 
-    car_obj = Car.objects(id=car_id).first
+    if not _validate_action_status(current_status, action_type):
+        return JsonResponse(INVALID_STATE_RESPONSE, status=http_status.HTTP_400_BAD_REQUEST)
 
-    obj.attachment_status = CheckStatus(status=True, date=DateUser(user=user))
-    obj.car = car_obj
+    try:
+        # Workflow status actions
+        if action_type in ["attachment_status", "verified", "cancelled"]:
+            action_status = validated_data.get("status", False)
+            description = validated_data.get("description", "")
 
-    obj.save()
+            check_status = CheckStatus(
+                status=action_status,
+                description=description,
+                user_date=DateUser(user=user),
+            )
+            setattr(obj, action_type, check_status)
 
-    return JsonResponse(data=is_status_dict['attachment_status'], status=status.HTTP_200_OK)
+        # Field change actions
+        elif action_type == "change_customer":
+            obj.customer = validated_data.get("customer", obj.customer)
+        elif action_type == "change_car":
+            obj.car = validated_data.get("car")
 
+        obj.save()
 
-def handle_verified(user, slug, lookup_field, validated_data, model=Order):
-    obj = get_model_object(model, {lookup_field: slug})
-    if not obj:
-        return JsonResponse(data=set_status_400_status(slug), status=status.HTTP_404_NOT_FOUND)
+        new_status = _get_current_derived_status(obj)
+        return JsonResponse(
+            {**SUCCESS_RESPONSE, "new_status": new_status},
+            status=http_status.HTTP_200_OK,
+        )
 
-    verified_status = validated_data.get('status')
-    if not verified_status:
-        return JsonResponse(data={'message': 'status didnt find in request data'}, status=status.HTTP_404_NOT_FOUND)
-
-    obj.verified = CheckStatus(status=verified_status, date=DateUser(user=user))
-    obj.save()
-
-    return JsonResponse(data=is_status_dict['verified'], status=status.HTTP_200_OK)
-
-
-def handle_cancelled(user, slug, lookup_field, validated_data, model=Order):
-    obj = get_model_object(model, {lookup_field: slug})
-    if not obj:
-        return JsonResponse(data=set_status_400_status(slug), status=status.HTTP_404_NOT_FOUND)
-
-    obj.cancelled = CheckStatus(status=True, date=DateUser(user=user))
-    obj.save()
-
-    return JsonResponse(data=is_status_dict['cancelled'], status=status.HTTP_200_OK)
+    except Exception:
+        return JsonResponse(
+            {"error": "An unexpected error occurred"},
+            status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )

@@ -1,0 +1,93 @@
+# docker-compose.yml
+# SlaughterERP - Logs Service
+# Clean, production-ready, secure & fully monitored Docker Compose configuration
+
+services:
+  # ────────────────────── Django Application (Logs Service) ──────────────────────
+  django:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: slaughter_logs
+    env_file:
+      - .env
+    volumes:
+      - .:/app:cached
+      - static_data:/app/configs/static
+      - media_data:/app/configs/media
+    ports:
+      - "8010:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    command: ["./entrypoint.sh"]
+    restart: unless-stopped
+    networks:
+      - log_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000${HEALTHCHECK_URL:-/health/}"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  # ────────────────────── PostgreSQL ──────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: slaughter_logs_postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "55123:5432"
+    restart: unless-stopped
+    networks:
+      - log_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # ────────────────────── MongoDB ──────────────────────
+  mongodb:
+    image: mongo:7.0
+    container_name: slaughter_logs_mongodb
+    environment:
+      MONGO_INITDB_DATABASE: ${MONGODB_DB}
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27015:27017"
+    restart: unless-stopped
+    networks:
+      - log_net
+    healthcheck:
+      test: ["CMD", "echo", "'db.runCommand(\"ping\").ok'", "|", "mongosh", "localhost:27017/test", "--quiet"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+# ────────────────────── Named Volumes ──────────────────────
+volumes:
+  pg_data:
+    name: slaughter_logs_pg_data
+  mongo_data:
+    name: slaughter_logs_mongo_data
+  static_data:
+    name: slaughter_logs_static
+  media_data:
+    name: slaughter_logs_media
+
+# ────────────────────── Network ──────────────────────
+networks:
+  log_net:
+    driver: bridge
+    name: slaughter_logs_network

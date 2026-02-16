@@ -1,6 +1,16 @@
+# api/v1/core/bank_account/views.py
+
+"""
+API endpoint for managing BankAccount documents.
+
+Provides complete CRUD operations for bank accounts used throughout the system
+(for company and seller payments). Enforces uniqueness on account_number and
+includes full Swagger documentation and role-based access control.
+"""
+
 from django.utils.decorators import method_decorator
 
-from api.v1.order.bank_account.swagger_decorator import (
+from .swagger_decorator import (
     bulk_post_request_decorator,
     single_post_request_decorator,
     bulk_patch_request_decorator,
@@ -10,6 +20,7 @@ from api.v1.order.bank_account.swagger_decorator import (
     bulk_delete_request_decorator,
     single_delete_request_decorator,
 )
+
 from apps.orders.documents import BankAccount
 from apps.orders.serializers import BankAccountSerializer, BankAccountSerializerPOST
 from utils.CustomAPIView.api_view import CustomAPIView
@@ -25,48 +36,41 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='single_delete_request', decorator=single_delete_request_decorator)
 class BankAccountAPIView(CustomAPIView):
     """
-    API view to manage BankAccount documents with full CRUD operations.
+    Full-featured CRUD API view for BankAccount management.
 
-    This class handles serialization and role-based permission management.
+    Features:
+      - Unique account_number enforcement
+      - Role-based permissions
+      - Elasticsearch-powered search
+      - Comprehensive Swagger documentation
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = BankAccount
+    lookup_field = 'id'
+    ordering_fields = 'owner_name'  # Alphabetical by owner name
 
-        # The model used for database operations
-        self.model = BankAccount
+    serializer_class = {
+        'GET': BankAccountSerializer,
+        'POST': BankAccountSerializerPOST,
+        'PATCH': BankAccountSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used to look up individual instances
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'finance'],
+        'POST': ['admin', 'finance'],
+        'PATCH': ['admin', 'finance'],
+        'DELETE': ['admin'],
+    }
 
-        # Default ordering field(s) for query results
-        self.ordering_fields = 'account_number'
-
-        # Serializer classes mapped by HTTP method
-        self.serializer_class = {
-            'GET': BankAccountSerializer,
-            'POST': BankAccountSerializerPOST,
-            'PATCH': BankAccountSerializer,
-            'PERFORM_ACTION': {}
-        }
-
-        # Roles allowed to perform actions by HTTP method
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-        }
-
-        # Elasticsearch integration config
-        self.elasticsearch_index_name = 'bank_account'
-        self.elasticsearch_fields = ["owner_name", "account_number"]
+    elasticsearch_index_name = 'bank_account'
+    elasticsearch_fields = ["owner_name", "account_number"]
 
     def get_queryset(self):
         """
-        Retrieve all BankAccount objects from the database.
+        Base queryset for list and retrieve operations.
 
-        Returns:
-            QuerySet: All BankAccount documents.
+        Returns all BankAccount documents. Can be extended with custom filtering
+        (e.g., by owner_name or active status) if required.
         """
         return BankAccount.objects()

@@ -1,9 +1,8 @@
-http_200 = {'message': 'operation completed successfully'}
-http_404 = {'message': 'object not found with slug id'}
+# api/v1/sale/truck_loading/conf.py
+"""
+Standard HTTP response templates for TruckLoading API operations.
+"""
 
-is_status_dict = {
-    'first_weighting': http_200,
-    'last_weighting': http_200,
-    'exit': http_200,
-    'cancel': http_200,
-}
+http_200 = {"message": "Operation completed successfully"}
+http_404 = {"message": "TruckLoading not found with given id"}
+http_400 = {"error": "Invalid operation for current loading level"}

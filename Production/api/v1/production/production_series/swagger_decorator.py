@@ -1,11 +1,18 @@
-from api.v1.production.production_series.swagger import FinishStartActionSerializer
-from api.v1.production.production_series.utils import start_finish_action_200
+# api/v1/production/production_series/swagger_decorator.py
+"""
+Swagger decorators for all ProductionSeries API endpoints.
+"""
+
+from .conf import http_200, http_404, http_400
+from .swagger import WorkflowActionSwagger, ChangeProductOwnerSwagger
 from apps.production.serializers.production_series_serializer import (
     ProductionSeriesSerializer,
     ProductionSeriesSerializerPOST,
 )
 from utils.swagger_utils.custom_swagger_generator import custom_swagger_generator, action_swagger_documentation
 
+
+# CRUD Decorators
 bulk_post_request_decorator = custom_swagger_generator(
     serializer_class=ProductionSeriesSerializerPOST, method='bulk_post', many=True
 )
@@ -30,17 +37,38 @@ bulk_delete_request_decorator = custom_swagger_generator(
 single_delete_request_decorator = custom_swagger_generator(
     serializer_class=ProductionSeriesSerializer, method='single_delete', many=False
 )
+
+
+# Workflow Actions
 action_start_decorator = action_swagger_documentation(
-    summaries='Start a Production Series',
-    action_name='start_production_series',
-    description='Start the production series by recording the start time, user, and updating status to "started".',
-    serializer_class=FinishStartActionSerializer,
-    res=start_finish_action_200('start'),
+    summaries="Start production series",
+    action_name="start",
+    description="Begin the production process (from pending to started)",
+    serializer_class=WorkflowActionSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
+
 action_finish_decorator = action_swagger_documentation(
-    summaries='Finish a Production Series',
-    action_name='finish_production_series',
-    description='Finish the production series by setting the end time, user, and updating status to "finished".',
-    serializer_class=FinishStartActionSerializer,
-    res=start_finish_action_200('finish'),
+    summaries="Finish production series",
+    action_name="finish",
+    description="Complete the production process (from started to finished)",
+    serializer_class=WorkflowActionSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
+)
+
+action_restart_decorator = action_swagger_documentation(
+    summaries="Restart production series",
+    action_name="restart",
+    description="Restart a mistakenly finished series (from finished back to started)",
+    serializer_class=WorkflowActionSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
+)
+
+# Field Modification
+action_change_product_owner_decorator = action_swagger_documentation(
+    summaries="Change product owner",
+    action_name="change_product_owner",
+    description="Update product owner/supplier before or during production",
+    serializer_class=ChangeProductOwnerSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )

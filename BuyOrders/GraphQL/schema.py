@@ -1,25 +1,35 @@
+# apps/graphql/schema.py
+
+"""
+Root GraphQL schema definition for the entire platform.
+
+Serves as the single source of truth for the GraphQL API endpoint,
+aggregating all domain-specific query types into a unified,
+professionally structured, and well-documented schema.
+
+This centralized approach ensures:
+- Consistent API contract across all modules
+- Clear separation of concerns
+- Easy maintenance and extension
+- Optimal performance through targeted imports
+"""
+
 import graphene
 
-from GraphQL.bank_account_schema import BankAccountQuery
-from GraphQL.invoice_schema import InvoiceQuery
-from GraphQL.payment_schema import PaymentQuery
-from GraphQL.product_information_shema import ProductInformationQuery
-from GraphQL.production_order import ProductionOrderQuery
-from GraphQL.purchase_order_schema import PurchaseOrderQuery
-from GraphQL.seller_schema import SellerQuery
+from apps.buy.graphql.queries import ProductionOrderQuery
+from apps.orders.graphql.queries import OrdersQuery
 
 
-class Query(
-    BankAccountQuery,
-    SellerQuery,
-    ProductInformationQuery,
-    PurchaseOrderQuery,
-    InvoiceQuery,
-    PaymentQuery,
-    ProductionOrderQuery,
-    graphene.ObjectType
-):
+class Query(ProductionOrderQuery, OrdersQuery, graphene.ObjectType):
+    """
+    Master root query type combining all available GraphQL operations.
+
+    This inheritance-based composition pattern provides a clean,
+    modular, and scalable architecture suitable for enterprise applications
+    with multiple bounded contexts.
+    """
     pass
 
 
+# Instantiate the final executable schema
 schema = graphene.Schema(query=Query)

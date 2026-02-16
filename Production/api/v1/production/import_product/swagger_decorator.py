@@ -1,14 +1,23 @@
-from api.v1.production.import_product.conf import *
-from api.v1.production.import_product.swagger import *
+# api/v1/production/import_product/swagger_decorator.py
+"""
+Swagger decorators for ImportProduct and ImportProductFromWareHouse APIs.
+"""
+
+from .conf import http_200, http_404, http_400
+from .swagger import (
+    StatusActionSwagger,
+    FirstStepSwagger, SecondStepSwagger, ThirdStepSwagger,
+    FourthStepSwagger, FifthStepSwagger, SixthStepSwagger, SeventhStepSwagger,
+    WarehouseStartFinishSwagger,
+)
 from apps.production.serializers.import_product_serializer import (
-    ImportProductSerializer,
-    ImportProductSerializerPOST,
-    ImportProductFromWareHouseSerializer,
-    ImportProductFromWareHouseSerializerPOST,
+    ImportProductSerializer, ImportProductSerializerPOST,
+    ImportProductFromWareHouseSerializer, ImportProductFromWareHouseSerializerPOST,
 )
 from utils.swagger_utils.custom_swagger_generator import custom_swagger_generator, action_swagger_documentation
 
-# ImportProductByCarAPIView decorators
+
+# ImportProductByCar CRUD
 bulk_post_request_decorator = custom_swagger_generator(serializer_class=ImportProductSerializerPOST, method='bulk_post', many=True)
 single_post_request_decorator = custom_swagger_generator(serializer_class=ImportProductSerializerPOST, method='single_post', many=False)
 bulk_patch_request_decorator = custom_swagger_generator(serializer_class=ImportProductSerializer, method='bulk_patch', many=True)
@@ -17,134 +26,107 @@ bulk_get_decorator = custom_swagger_generator(serializer_class=ImportProductSeri
 single_get_decorator = custom_swagger_generator(serializer_class=ImportProductSerializer, method='single_get', many=False)
 bulk_delete_request_decorator = custom_swagger_generator(serializer_class=ImportProductSerializer, method='bulk_delete', many=True)
 single_delete_request_decorator = custom_swagger_generator(serializer_class=ImportProductSerializer, method='single_delete', many=False)
+
+# ImportProductFromWareHouse CRUD
+bulk_post_request_from_warehouse_decorator = custom_swagger_generator(serializer_class=ImportProductFromWareHouseSerializerPOST, method='bulk_post', many=True)
+single_post_request_from_warehouse_decorator = custom_swagger_generator(serializer_class=ImportProductFromWareHouseSerializerPOST, method='single_post', many=False)
+bulk_patch_request_from_warehouse_decorator = custom_swagger_generator(serializer_class=ImportProductFromWareHouseSerializer, method='bulk_patch', many=True)
+single_patch_request_from_warehouse_decorator = custom_swagger_generator(serializer_class=ImportProductFromWareHouseSerializer, method='single_patch', many=False)
+bulk_get_from_warehouse_decorator = custom_swagger_generator(serializer_class=ImportProductFromWareHouseSerializer, method='bulk_get', many=True)
+single_get_from_warehouse_decorator = custom_swagger_generator(serializer_class=ImportProductFromWareHouseSerializer, method='single_get', many=False)
+bulk_delete_request_from_warehouse_decorator = custom_swagger_generator(serializer_class=ImportProductFromWareHouseSerializer, method='bulk_delete', many=True)
+single_delete_request_from_warehouse_decorator = custom_swagger_generator(serializer_class=ImportProductFromWareHouseSerializer, method='single_delete', many=False)
+
+
+# Common Status Actions
 action_planned_decorator = action_swagger_documentation(
-    summaries='Plan the Import Product',
-    action_name='planned',
-    description='Plan the import product by updating the status to "planned".',
-    serializer_class=IsStatusSwaggerSerializer,
-    res={'200': is_status_dict['is_planned']},
+    summaries="Plan import",
+    action_name="planned",
+    description="Mark import as planned",
+    serializer_class=StatusActionSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
 action_cancel_decorator = action_swagger_documentation(
-    summaries='Cancel the Import Product',
-    action_name='cancel',
-    description='Cancel the import product by updating the status to "cancelled".',
-    serializer_class=IsStatusSwaggerSerializer,
-    res={'200': is_status_dict['is_cancelled']},
+    summaries="Cancel import",
+    action_name="cancel",
+    description="Cancel the import operation",
+    serializer_class=StatusActionSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
 action_verify_decorator = action_swagger_documentation(
-    summaries='Verify the Import Product',
-    action_name='verify',
-    description='Verify the import product by updating the status to "verified".',
-    serializer_class=IsStatusSwaggerSerializer,
-    res={'200': is_status_dict['is_verified']},
-)
-action_first_step_decorator = action_swagger_documentation(
-    summaries='Step 1: Entrance to Slaughter',
-    action_name='first_step',
-    description='Record entrance to slaughter time.',
-    serializer_class=FirstStepSwaggerSerializer,
-    res={'200': steps_data[1]['status']},
-)
-action_second_step_decorator = action_swagger_documentation(
-    summaries='Step 2: Weight and Cage Details',
-    action_name='second_step',
-    description='Register full weight, source weight, cage number, and number of products per cage.',
-    serializer_class=SecondStepSwaggerSerializer,
-    res={'200': steps_data[2]['status']},
-)
-action_third_step_decorator = action_swagger_documentation(
-    summaries='Step 3: Start Production',
-    action_name='third_step',
-    description='Mark the start of production (no parameters required).',
-    serializer_class=ThirdStepSwaggerSerializer,
-    res={'200': steps_data[3]['status']},
-)
-action_fourth_step_decorator = action_swagger_documentation(
-    summaries='Step 4: Finish Production',
-    action_name='fourth_step',
-    description='Mark the end of production (no parameters required).',
-    serializer_class=FourthStepSwaggerSerializer,
-    res={'200': steps_data[4]['status']},
-)
-action_fifth_step_decorator = action_swagger_documentation(
-    summaries='Step 5: Post-Production Details',
-    action_name='fifth_step',
-    description='Register empty weight, losses, fuel usage, and other production details.',
-    serializer_class=FifthStepSwaggerSerializer,
-    res={'200': steps_data[5]['status']},
-)
-action_sixth_step_decorator = action_swagger_documentation(
-    summaries='Step 6: Exit from Slaughter',
-    action_name='sixth_step',
-    description='Mark the exit from slaughter (no parameters required).',
-    serializer_class=SixthStepSwaggerSerializer,
-    res={'200': steps_data[6]['status']},
-)
-action_seventh_step_decorator = action_swagger_documentation(
-    summaries='Step 7: Final Product Slaughter Number',
-    action_name='seventh_step',
-    description='Register final product slaughter number.',
-    serializer_class=SeventhStepSwaggerSerializer,
-    res={'200': steps_data[7]['status']},
+    summaries="Verify import",
+    action_name="verify",
+    description="Verify the import by quality control",
+    serializer_class=StatusActionSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
 
-# ImportProductFromWareHouseAPIView decorators
-bulk_post_request_from_warehouse_decorator = custom_swagger_generator(
-    serializer_class=ImportProductFromWareHouseSerializerPOST, method='bulk_post', many=True
+# 7-Step Workflow Actions
+action_first_step_decorator = action_swagger_documentation(
+    summaries="Step 1: Record entrance",
+    action_name="first_step",
+    description="Record vehicle entrance time",
+    serializer_class=FirstStepSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
-single_post_request_from_warehouse_decorator = custom_swagger_generator(
-    serializer_class=ImportProductFromWareHouseSerializerPOST, method='single_post', many=False
+action_second_step_decorator = action_swagger_documentation(
+    summaries="Step 2: Gross weighing",
+    action_name="second_step",
+    description="Record full weight and cage details",
+    serializer_class=SecondStepSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
-bulk_patch_request_from_warehouse_decorator = custom_swagger_generator(
-    serializer_class=ImportProductFromWareHouseSerializer, method='bulk_patch', many=True
+action_third_step_decorator = action_swagger_documentation(
+    summaries="Step 3: Start production",
+    action_name="third_step",
+    description="Mark start of slaughter process",
+    serializer_class=ThirdStepSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
-single_patch_request_from_warehouse_decorator = custom_swagger_generator(
-    serializer_class=ImportProductFromWareHouseSerializer, method='single_patch', many=False
+action_fourth_step_decorator = action_swagger_documentation(
+    summaries="Step 4: Finish production",
+    action_name="fourth_step",
+    description="Mark end of slaughter",
+    serializer_class=FourthStepSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
-bulk_get_from_warehouse_decorator = custom_swagger_generator(
-    serializer_class=ImportProductFromWareHouseSerializer, method='bulk_get', many=True
+action_fifth_step_decorator = action_swagger_documentation(
+    summaries="Step 5: Empty weighing & losses",
+    action_name="fifth_step",
+    description="Record empty weight, transit/production losses, fuel",
+    serializer_class=FifthStepSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
-single_get_from_warehouse_decorator = custom_swagger_generator(
-    serializer_class=ImportProductFromWareHouseSerializer, method='single_get', many=False
+action_sixth_step_decorator = action_swagger_documentation(
+    summaries="Step 6: Record exit",
+    action_name="sixth_step",
+    description="Record vehicle exit time",
+    serializer_class=SixthStepSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
-bulk_delete_request_from_warehouse_decorator = custom_swagger_generator(
-    serializer_class=ImportProductFromWareHouseSerializer, method='bulk_delete', many=True
+action_seventh_step_decorator = action_swagger_documentation(
+    summaries="Step 7: Final verification",
+    action_name="seventh_step",
+    description="Record final slaughtered product count",
+    serializer_class=SeventhStepSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
-single_delete_request_from_warehouse_decorator = custom_swagger_generator(
-    serializer_class=ImportProductFromWareHouseSerializer, method='single_delete', many=False
-)
-action_planned_from_warehouse_decorator = action_swagger_documentation(
-    summaries='Plan the Import Product From Warehouse',
-    action_name='planned',
-    description='Plan the import product From Warehouse by updating the status to "planned".',
-    serializer_class=IsStatusSwaggerSerializer,
-    res={'200': is_status_dict['is_planned']},
-)
-action_cancel_from_warehouse_decorator = action_swagger_documentation(
-    summaries='Cancel the Import Product From Warehouse',
-    action_name='cancel',
-    description='Cancel the import product From Warehouse by updating the status to "cancelled".',
-    serializer_class=IsStatusSwaggerSerializer,
-    res={'200': is_status_dict['is_cancelled']},
-)
-action_verify_from_warehouse_decorator = action_swagger_documentation(
-    summaries='Verify the Import Product From Warehouse',
-    action_name='verify',
-    description='Verify the import product From Warehouse by updating the status to "verified".',
-    serializer_class=IsStatusSwaggerSerializer,
-    res={'200': is_status_dict['is_verified']},
-)
+
+# Warehouse Import Actions
+action_planned_from_warehouse_decorator = action_planned_decorator  # Reuse
+action_cancel_from_warehouse_decorator = action_cancel_decorator
+action_verify_from_warehouse_decorator = action_verify_decorator
 action_start_from_warehouse_decorator = action_swagger_documentation(
-    summaries='start production for Import Product From Warehouse',
-    action_name='start',
-    description='start production and register time and user',
-    serializer_class=StartFinishImportProductFromWareHouseSwaggerSerializer,
-    res={'200': warehouse_finish_start_200_status['production_start_date']},
+    summaries="Start warehouse production",
+    action_name="start",
+    description="Mark start of production from warehouse stock",
+    serializer_class=WarehouseStartFinishSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )
 action_finish_from_warehouse_decorator = action_swagger_documentation(
-    summaries='finish production for Import Product From Warehouse',
-    action_name='finish',
-    description='finish production and register time and user',
-    serializer_class=StartFinishImportProductFromWareHouseSwaggerSerializer,
-    res={'200': warehouse_finish_start_200_status['production_finished_date']},
+    summaries="Finish warehouse production",
+    action_name="finish",
+    description="Mark completion of production from warehouse",
+    serializer_class=WarehouseStartFinishSwagger,
+    res={"200": http_200, "404": http_404, "400": http_400},
 )

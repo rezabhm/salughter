@@ -1,2 +1,8 @@
-start_finish_action_200 = lambda x: {'message': f'{x} production series successfully'}
-start_finish_action_400 = lambda: {'message': 'slug id cant find in data or slug didint match with any object'}
+# api/v1/production/production_series/conf.py
+"""
+Standard HTTP response templates for ProductionSeries API operations.
+"""
+
+http_200 = {"message": "Operation completed successfully"}
+http_404 = {"message": "ProductionSeries not found with given id"}
+http_400 = {"error": "Invalid operation for current production status"}

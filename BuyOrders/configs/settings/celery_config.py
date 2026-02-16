@@ -6,7 +6,7 @@ from django.conf import settings
 DJANGO_SETTINGS_MODULE = os.getenv("DJANGO_SETTINGS_MODULE")
 if not DJANGO_SETTINGS_MODULE:
     ENV = os.getenv("ENVIRONMENT", "development").lower()
-    DJANGO_SETTINGS_MODULE = "configs.settings.deploy_settings" if ENV == "deployment" else "configs.settings.env_settings"
+    DJANGO_SETTINGS_MODULE = "configs.settings.deployment" if ENV == "deployment" else "configs.settings.dev"
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", DJANGO_SETTINGS_MODULE)
 
 app = Celery("BuyOrders")

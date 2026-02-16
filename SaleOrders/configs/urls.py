@@ -15,6 +15,7 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from django.http import JsonResponse
 from django.urls import path, include
 from django.views.decorators.csrf import csrf_exempt
 from drf_yasg import openapi
@@ -23,6 +24,7 @@ from graphene_django.views import GraphQLView
 from rest_framework import permissions
 
 from GraphQL.schema import schema
+from configs.home_view import home_view
 
 schema_view = get_schema_view(
 
@@ -41,6 +43,8 @@ schema_view = get_schema_view(
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('health/', lambda request: JsonResponse({'status': 'ok'})),
+    path('', home_view, name='home'),
 
     # documentation
     path('api-docs/swagger/', schema_view.with_ui('swagger', cache_timeout=0), name='schema-swagger-ui'),

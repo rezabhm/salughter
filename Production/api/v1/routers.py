@@ -1,4 +1,4 @@
-from api.v1.core.views_roles.view import ViewsRolesAPIView
+from api.v1.core.views_roles.view import ViewsRolesViewSet
 from api.v1.planning.planning_series.view import PlanningSeriesAPIView
 from api.v1.planning.planning_series_cell.view import PlanningSeriesCellAPIView
 from api.v1.poultry_cutting_production.export_product.view import PoultryCuttingExportProductAPIView
@@ -30,7 +30,7 @@ default_router.register('poultry-cutting-production-return-product', PoultryCutt
 
 drf_router = DefaultRouter()
 
-# drf_router.register('core-views-roles', ViewsRolesAPIView, basename='view-roles')
+drf_router.register('core-views-roles', ViewsRolesViewSet, basename='view-roles')
 
 urlpatterns = default_router.urls
 urlpatterns += drf_router.urls

@@ -1,3 +1,11 @@
+# api/v1/poultry_cutting_production/export_product/views.py
+"""
+API endpoint for managing PoultryCuttingExportProduct documents.
+
+Provides full CRUD operations and verification workflow
+for finished products delivered from cutting line.
+"""
+
 from django.utils.decorators import method_decorator
 
 from api.v1.poultry_cutting_production.export_product.swagger_decorator import (
@@ -11,7 +19,8 @@ from api.v1.poultry_cutting_production.export_product.swagger_decorator import (
     single_delete_request_decorator,
     action_verify_decorator,
 )
-from api.v1.poultry_cutting_production.export_product.utils import handle_status
+from api.v1.poultry_cutting_production.export_product.utils import action_handler
+
 from apps.poultry_cutting_production.documents import PoultryCuttingExportProduct
 from apps.poultry_cutting_production.serializers.poultry_cutting_export_product_serializer import (
     PoultryCuttingExportProductSerializer,
@@ -31,66 +40,51 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='action_verify', decorator=action_verify_decorator)
 class PoultryCuttingExportProductAPIView(CustomAPIView):
     """
-    API view to manage PoultryCuttingExportProduct documents via CRUD and workflow actions.
+    Comprehensive API for managing exported products from poultry cutting.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (verify)
-        - Swagger documentation for all operations.
+    Supports verification workflow by receiver delivery unit.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = PoultryCuttingExportProduct
+    lookup_field = 'id'
+    ordering_fields = '-create__date'
 
-        # MongoEngine document model
-        self.model = PoultryCuttingExportProduct
+    serializer_class = {
+        'GET': PoultryCuttingExportProductSerializer,
+        'POST': PoultryCuttingExportProductSerializerPOST,
+        'PATCH': PoultryCuttingExportProductSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'warehouse_manager', 'delivery_unit'],
+        'POST': ['admin', 'production_manager'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+        'PERFORM_ACTION': ['admin', 'delivery_unit'],  # Only delivery unit can verify
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': PoultryCuttingExportProductSerializer,
-            'POST': PoultryCuttingExportProductSerializerPOST,
-            'PATCH': PoultryCuttingExportProductSerializer,
-            'PERFORM_ACTION': {},
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'poultry_cutting_export_product'
-        self.elasticsearch_fields = [
-            "product_name",
-            "quantity",
-            "status",
-        ]
+    elasticsearch_index_name = 'poultry_cutting_export_product'
+    elasticsearch_fields = [
+        "product__product",
+        "receiver_delivery_unit",
+        "verified__status",
+        "poultry_cutting_production_series__id",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all PoultryCuttingExportProduct documents.
+        return PoultryCuttingExportProduct.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All PoultryCuttingExportProduct objects.
-        """
-        return PoultryCuttingExportProduct.objects()
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
+        )
 
     def action_verify(self, request, slug=None):
-        """
-        Verify the poultry cutting export product.
-        """
-        return handle_status(
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='verified',
-        )
+        """Verify or unverify the export product by receiver unit."""
+        return self._perform_action(request, slug, 'verify')

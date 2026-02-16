@@ -1,66 +1,68 @@
-from rest_framework import serializers
+# api/v1/production/import_product/swagger.py
+"""
+Swagger-specific serializers for documenting import actions.
+"""
 
-from apps.production.documents import ImportProduct, SecondStepImportCar, FifthStepImportCar, SeventhStepImportCar, \
-    ImportProductFromWareHouse
 from utils.CustomSerializer.custom_serializer import CustomSerializer
+from apps.core.documents import CheckStatus, DateUser
+from apps.production.documents import (
+    FirstStepImportCar, SecondStepImportCar, ThirdStepImportCar,
+    FourthStepImportCar, FifthStepImportCar, SixthStepImportCar, SeventhStepImportCar,
+)
 
 
-class IsStatusSwaggerSerializer(CustomSerializer):
-
+class StatusActionSwagger(CustomSerializer):
     class Meta:
-        model = ImportProduct
-        fields = []
+        model = CheckStatus
+        fields = ["status", "description"]
 
 
-class FirstStepSwaggerSerializer(CustomSerializer):
-
+class FirstStepSwagger(CustomSerializer):
     class Meta:
-        model = ImportProduct
-        fields = []
+        model = FirstStepImportCar
+        fields = ["entrance_to_slaughter"]
 
 
-class SecondStepSwaggerSerializer(CustomSerializer):
-
+class SecondStepSwagger(CustomSerializer):
     class Meta:
         model = SecondStepImportCar
-        fields = ['full_weight', 'source_weight', 'cage_number', 'product_number_per_cage']
+        fields = ["full_weight", "source_weight", "cage_number", "product_number_per_cage"]
 
 
-class ThirdStepSwaggerSerializer(CustomSerializer):
+class ThirdStepSwagger(CustomSerializer):
     class Meta:
-        model = ImportProduct
+        model = ThirdStepImportCar
         fields = []
 
 
-class FourthStepSwaggerSerializer(CustomSerializer):
+class FourthStepSwagger(CustomSerializer):
     class Meta:
-        model = ImportProduct
+        model = FourthStepImportCar
         fields = []
 
 
-class FifthStepSwaggerSerializer(CustomSerializer):
-
+class FifthStepSwagger(CustomSerializer):
     class Meta:
         model = FifthStepImportCar
-        fields = ['empty_weight', 'transit_losses_wight', 'transit_losses_number',
-                  'losses_weight', 'losses_number', 'fuel', 'extra_description']
+        fields = [
+            "empty_weight", "transit_losses_weight", "transit_losses_number",
+            "losses_weight", "losses_number", "fuel", "extra_description"
+        ]
 
 
-class SixthStepSwaggerSerializer(CustomSerializer):
+class SixthStepSwagger(CustomSerializer):
     class Meta:
-        model = ImportProduct
+        model = SixthStepImportCar
         fields = []
 
 
-class SeventhStepSwaggerSerializer(CustomSerializer):
-
+class SeventhStepSwagger(CustomSerializer):
     class Meta:
         model = SeventhStepImportCar
-        fields = ['product_slaughter_number']
+        fields = ["product_slaughter_number"]
 
 
-class StartFinishImportProductFromWareHouseSwaggerSerializer(CustomSerializer):
-
+class WarehouseStartFinishSwagger(CustomSerializer):
     class Meta:
-        model = ImportProductFromWareHouse
+        model = DateUser
         fields = []

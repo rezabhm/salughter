@@ -1,6 +1,14 @@
+# api/v1/warehouse/transaction/views.py
+"""
+API endpoint for managing Transaction documents.
+
+Provides full CRUD operations and workflow actions
+for verifying transactions and pre-verification corrections.
+"""
+
 from django.utils.decorators import method_decorator
 
-from api.v1.warehouse.transaction.swagger_decorator import (
+from .swagger_decorator import (
     bulk_post_request_decorator,
     single_post_request_decorator,
     bulk_patch_request_decorator,
@@ -10,8 +18,12 @@ from api.v1.warehouse.transaction.swagger_decorator import (
     bulk_delete_request_decorator,
     single_delete_request_decorator,
     action_verify_decorator,
+    action_change_quantity_decorator,
+    action_change_storage_location_decorator,
+    action_add_description_decorator,
 )
-from api.v1.warehouse.transaction.utils import verify_transaction
+from .utils import action_handler
+
 from apps.warehouse.documents import Transaction
 from apps.warehouse.serializer import TransactionSerializer, TransactionSerializerPOST
 from utils.CustomAPIView.api_view import CustomAPIView
@@ -26,66 +38,71 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='bulk_delete_request', decorator=bulk_delete_request_decorator)
 @method_decorator(name='single_delete_request', decorator=single_delete_request_decorator)
 @method_decorator(name='action_verify', decorator=action_verify_decorator)
+@method_decorator(name='action_change_quantity', decorator=action_change_quantity_decorator)
+@method_decorator(name='action_change_storage_location', decorator=action_change_storage_location_decorator)
+@method_decorator(name='action_add_description', decorator=action_add_description_decorator)
 class TransactionAPIView(CustomAPIView):
     """
-    API view to manage Transaction documents via CRUD and workflow actions.
+    Comprehensive API for managing inventory transactions.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (verify)
-        - Swagger documentation for all operations.
+    Supports verification workflow (blocked if warehouse inactive)
+    and pre-verification field corrections.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = Transaction
+    lookup_field = 'id'
+    ordering_fields = '-create_date__date'
 
-        # MongoEngine document model
-        self.model = Transaction
+    serializer_class = {
+        'GET': TransactionSerializer,
+        'POST': TransactionSerializerPOST,
+        'PATCH': TransactionSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'warehouse_manager', 'inventory_clerk'],
+        'POST': ['admin', 'warehouse_manager'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+        'PERFORM_ACTION': ['admin', 'warehouse_manager', 'inventory_clerk'],
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create_date__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': TransactionSerializer,
-            'POST': TransactionSerializerPOST,
-            'PATCH': TransactionSerializer,
-            'PERFORM_ACTION': {}
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'transaction'
-        self.elasticsearch_fields = [
-            "product_name",
-            "quantity",
-            "type",
-        ]
+    elasticsearch_index_name = 'transaction'
+    elasticsearch_fields = [
+        "is_import",
+        "is_verified__status",
+        "quantity__weight",
+        "quantity__number",
+        "inventory__product__product",
+        "inventory__warehouse__name",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all Transaction documents.
+        return Transaction.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All Transaction objects.
-        """
-        return Transaction.objects()
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
+        )
 
     def action_verify(self, request, slug=None):
-        """
-        Verify a transaction.
-        """
-        return verify_transaction(
-            slug=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id')
-        )
+        """Verify or unverify the transaction."""
+        return self._perform_action(request, slug, 'verify')
+
+    def action_change_quantity(self, request, slug=None):
+        """Update transaction quantity before verification."""
+        return self._perform_action(request, slug, 'change_quantity')
+
+    def action_change_storage_location(self, request, slug=None):
+        """Update storage location."""
+        return self._perform_action(request, slug, 'change_storage_location')
+
+    def action_add_description(self, request, slug=None):
+        """Add or update transaction description."""
+        return self._perform_action(request, slug, 'add_description')

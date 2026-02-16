@@ -1,61 +1,57 @@
-from rest_framework import serializers
+# api/v1/orders/purchase_order/swagger.py
+
+"""
+Swagger serializer classes for PurchaseOrder custom workflow actions.
+
+Defines request body schemas for accurate OpenAPI documentation
+of each step in the multi-stage approval and execution process.
+All serializers follow the established project pattern:
+  - Actions that only update a CheckStatus field → use CheckStatus model
+  - Actions that update additional fields on PurchaseOrder → use PurchaseOrder model
+"""
+
+from apps.core.documents import CheckStatus
 from apps.orders.documents import PurchaseOrder
 from utils.CustomSerializer.custom_serializer import CustomSerializer
 
 
-class VerifiedFinanceSwaggerSerializer(CustomSerializer):
-    status = serializers.BooleanField(default=True)
-    description = serializers.CharField(default='', allow_blank=True)
-
+class ApprovedByFinanceSwagger(CustomSerializer):
+    """Schema for finance department approval/rejection."""
     class Meta:
-        model = PurchaseOrder
+        model = CheckStatus
         fields = ['status', 'description']
 
 
-class ApprovedByPurchaserSwaggerSerializer(CustomSerializer):
-    status = serializers.BooleanField(default=True)
-    description = serializers.CharField(default='', allow_blank=True)
-    estimated_price = serializers.IntegerField(required=True)
-    planned_purchase_date = serializers.DateTimeField(required=True)
-
+class ApprovedByPurchaserSwagger(CustomSerializer):
+    """Schema for purchaser approval including planning fields."""
     class Meta:
         model = PurchaseOrder
-        fields = ['status', 'description', 'estimated_price', 'planned_purchase_date']
+        fields = ['approved_by_purchaser', 'estimated_price', 'planned_purchase_date']
 
 
-class PurchasedSwaggerSerializer(CustomSerializer):
-    status = serializers.BooleanField(default=True)
-    description = serializers.CharField(default='', allow_blank=True)
-    final_price = serializers.IntegerField(required=True)
-
+class PurchasedSwagger(CustomSerializer):
+    """Schema for marking purchase execution with final price."""
     class Meta:
         model = PurchaseOrder
-        fields = ['status', 'description', 'final_price']
+        fields = ['purchased', 'final_price']
 
 
-class ReceivedSwaggerSerializer(CustomSerializer):
-    status = serializers.BooleanField(default=True)
-    description = serializers.CharField(default='', allow_blank=True)
-    have_factor = serializers.BooleanField(required=True)
-
+class ReceivedSwagger(CustomSerializer):
+    """Schema for marking goods receipt and factor status."""
     class Meta:
         model = PurchaseOrder
-        fields = ['status', 'description', 'have_factor']
+        fields = ['received', 'have_factor']
 
 
-class DoneSwaggerSerializer(CustomSerializer):
-    status = serializers.BooleanField(default=True)
-    description = serializers.CharField(default='', allow_blank=True)
-
+class DoneSwagger(CustomSerializer):
+    """Schema for final completion of the purchase order."""
     class Meta:
-        model = PurchaseOrder
+        model = CheckStatus
         fields = ['status', 'description']
 
 
-class CancelledSwaggerSerializer(CustomSerializer):
-    status = serializers.BooleanField(default=True)
-    description = serializers.CharField(default='', allow_blank=True)
-
+class CancelledSwagger(CustomSerializer):
+    """Schema for purchase order cancellation."""
     class Meta:
-        model = PurchaseOrder
-        fields = ['status', 'description']
+        model = CheckStatus
+        fields = ['description']  # status is implicitly True for cancellation

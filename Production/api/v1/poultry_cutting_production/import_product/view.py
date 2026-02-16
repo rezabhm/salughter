@@ -1,3 +1,11 @@
+# api/v1/poultry_cutting_production/import_product/views.py
+"""
+API endpoint for managing PoultryCuttingImportProduct documents.
+
+Provides full CRUD operations and workflow actions
+for verification and cancellation of incoming raw materials.
+"""
+
 from django.utils.decorators import method_decorator
 
 from api.v1.poultry_cutting_production.import_product.swagger_decorator import (
@@ -12,7 +20,8 @@ from api.v1.poultry_cutting_production.import_product.swagger_decorator import (
     action_verify_decorator,
     action_cancel_decorator,
 )
-from api.v1.poultry_cutting_production.import_product.utils import handle_status
+from api.v1.poultry_cutting_production.import_product.utils import action_handler
+
 from apps.poultry_cutting_production.documents import PoultryCuttingImportProduct
 from apps.poultry_cutting_production.serializers.poultry_cutting_import_product_serializer import (
     PoultryCuttingImportProductSerializer,
@@ -33,77 +42,56 @@ from utils.CustomAPIView.api_view import CustomAPIView
 @method_decorator(name='action_cancel', decorator=action_cancel_decorator)
 class PoultryCuttingImportProductAPIView(CustomAPIView):
     """
-    API view to manage PoultryCuttingImportProduct documents via CRUD and workflow actions.
+    Comprehensive API for managing imported raw materials in poultry cutting.
 
-    Features:
-        - Full CRUD operations with role-based permissions.
-        - Custom workflow actions (verify, cancel)
-        - Swagger documentation for all operations.
+    Supports verification by quality control and cancellation if needed.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    model = PoultryCuttingImportProduct
+    lookup_field = 'id'
+    ordering_fields = '-create_date__date'
 
-        # MongoEngine document model
-        self.model = PoultryCuttingImportProduct
+    serializer_class = {
+        'GET': PoultryCuttingImportProductSerializer,
+        'POST': PoultryCuttingImportProductSerializerPOST,
+        'PATCH': PoultryCuttingImportProductSerializer,
+        'PERFORM_ACTION': {}
+    }
 
-        # Field used for retrieving a single object
-        self.lookup_field = 'id'
+    allowed_roles = {
+        'GET': ['admin', 'quality_control', 'production_manager'],
+        'POST': ['admin', 'warehouse_manager'],
+        'PATCH': ['admin'],
+        'DELETE': ['admin'],
+        'PERFORM_ACTION': ['admin', 'quality_control'],  # QC can verify/cancel
+    }
 
-        # Default ordering applied to queryset
-        self.ordering_fields = '-create_date__date'
-
-        # Serializers per HTTP method
-        self.serializer_class = {
-            'GET': PoultryCuttingImportProductSerializer,
-            'POST': PoultryCuttingImportProductSerializerPOST,
-            'PATCH': PoultryCuttingImportProductSerializer,
-            'PERFORM_ACTION': {},
-        }
-
-        # Role-based access control
-        self.allowed_roles = {
-            'GET': ['admin'],
-            'POST': ['admin'],
-            'PATCH': ['admin'],
-            'DELETE': ['admin'],
-            'PERFORM_ACTION': ['admin'],
-        }
-
-        self.elasticsearch_index_name = 'poultry_cutting_import_product'
-        self.elasticsearch_fields = [
-            "product_name",
-            "quantity",
-            "status",
-        ]
+    elasticsearch_index_name = 'poultry_cutting_import_product'
+    elasticsearch_fields = [
+        "product__product",
+        "dispatch_unit",
+        "verified__status",
+        "cancelled__status",
+        "poultry_cutting_production_series__id",
+    ]
 
     def get_queryset(self):
-        """
-        Fetch all PoultryCuttingImportProduct documents.
+        return PoultryCuttingImportProduct.objects().order_by(self.ordering_fields)
 
-        Returns:
-            QuerySet: All PoultryCuttingImportProduct objects.
-        """
-        return PoultryCuttingImportProduct.objects()
+    def _perform_action(self, request, slug=None, action_type: str = ''):
+        user = request.user_payload.get('username', 'unknown')
+        return action_handler(
+            user=user,
+            slug_id=slug,
+            lookup_field=self.lookup_field,
+            action_type=action_type,
+            validated_data=request.data,
+        )
 
     def action_verify(self, request, slug=None):
-        """
-        Verify the poultry cutting import product.
-        """
-        return handle_status(
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='verified',
-        )
+        """Verify or unverify the imported raw material."""
+        return self._perform_action(request, slug, 'verify')
 
     def action_cancel(self, request, slug=None):
-        """
-        Cancel the poultry cutting import product.
-        """
-        return handle_status(
-            user=request.user_payload['username'],
-            slug_id=slug,
-            lookup_field=getattr(self, 'lookup_field', 'id'),
-            action_type='cancelled',
-        )
+        """Cancel the import record."""
+        return self._perform_action(request, slug, 'cancel')
